@@ -125,6 +125,9 @@ impl BitcoindRpcClient {
             id,
         };
 
+        debug!("RPC request to {}: method={}, params={:?}, id={}",
+               self.url, request.method, request.params, request.id);
+
         let response = self
             .client
             .post(&self.url)
@@ -133,10 +136,36 @@ impl BitcoindRpcClient {
             .await
             .map_err(|e| BitcoindRpcError::Other(format!("HTTP request failed: {e}")))?;
 
-        let rpc_response: JsonRpcResponse<T> = response
-            .json()
+        let status = response.status();
+        debug!("RPC response status: {}", status);
+
+        if !status.is_success() {
+            debug!("RPC response headers: {:?}", response.headers());
+        }
+
+        let response_text = response
+            .text()
             .await
-            .map_err(|e| BitcoindRpcError::Other(format!("Failed to parse response: {e}")))?;
+            .map_err(|e| BitcoindRpcError::Other(format!("Failed to read response: {e}")))?;
+
+        debug!("RPC response body length: {} bytes", response_text.len());
+        if response_text.len() < 1000 {
+            debug!("RPC response body: {}", response_text);
+        } else {
+            debug!("RPC response body (first 500 chars): {}", &response_text[..500]);
+        }
+
+        let rpc_response: JsonRpcResponse<T> = serde_json::from_str(&response_text)
+            .map_err(|e| {
+                let preview = if response_text.len() > 500 {
+                    format!("{}... ({} bytes total)", &response_text[..500], response_text.len())
+                } else {
+                    response_text.clone()
+                };
+                BitcoindRpcError::Other(format!(
+                    "Failed to parse response: {e}\nResponse body: {preview}"
+                ))
+            })?;
 
         // JSON-RPC 1.0: check error first, then return result
         if let Some(error) = rpc_response.error {
