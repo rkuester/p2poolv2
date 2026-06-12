@@ -129,9 +129,15 @@ pub(crate) async fn handle_submit<'a, D: DifficultyAdjusterTrait>(
 
     // In p2poolv2 mode, reject shares that do not meet the pool difficulty target.
     // The share commitment carries the ASERT-computed pool target (bits).
+    //
+    // The `ignore_difficulty` testing flag bypasses this floor too, so a CPU
+    // miner running at sub-1 stratum difficulty can have its shares accepted
+    // (the share-chain pool target is ~diff 1000, far above CPU reach).
     if let Some(commitment) = &job.share_commitment {
         let pool_target = bitcoin::Target::from_compact(commitment.bits);
-        if !pool_target.is_met_by(validation_result.header.block_hash()) {
+        if !stratum_context.ignore_difficulty
+            && !pool_target.is_met_by(validation_result.header.block_hash())
+        {
             debug!(
                 "Share does not meet pool difficulty: hash {} target {:?}",
                 validation_result.header.block_hash(),
