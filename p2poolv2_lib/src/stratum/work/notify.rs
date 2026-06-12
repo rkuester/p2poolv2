@@ -56,9 +56,8 @@ fn build_output_distribution(
     let compact_target = bitcoin::pow::CompactTarget::from_unprefixed_hex(&template.bits).unwrap();
     let required_target = bitcoin::Target::from_compact(compact_target);
 
-    let total_difficulty = required_target
-        .difficulty(context.config.network)
-        .saturating_mul(context.config.difficulty_multiplier as u128);
+    let total_difficulty =
+        required_target.difficulty(context.config.network) as f64 * context.config.difficulty_multiplier;
 
     match context.payout.get_output_distribution(
         &context.chain_store_handle,

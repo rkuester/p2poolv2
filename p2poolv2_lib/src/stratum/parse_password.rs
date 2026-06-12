@@ -29,7 +29,7 @@ use crate::stratum::difficulty_adjuster::TARGET_DRR;
 
 /// Result of parsing the password field for difficulty hints.
 pub struct ParsedPassword {
-    pub difficulty: Option<u64>,
+    pub difficulty: Option<f64>,
 }
 
 /// Parse the password string for `d=<integer>` and `th=<integer>` options.
@@ -43,7 +43,7 @@ pub fn parse_password(password: &str) -> ParsedPassword {
     if let Some(value) = difficulty_value {
         if value > 0 {
             return ParsedPassword {
-                difficulty: Some(value),
+                difficulty: Some(value as f64),
             };
         }
     }
@@ -52,7 +52,7 @@ pub fn parse_password(password: &str) -> ParsedPassword {
     if let Some(value) = terahash_value {
         if value > 0 {
             let difficulty = terahash_to_difficulty(value);
-            if difficulty > 0 {
+            if difficulty > 0.0 {
                 return ParsedPassword {
                     difficulty: Some(difficulty),
                 };
@@ -107,10 +107,9 @@ fn extract_value(password: &str, key: &str) -> Option<u64> {
 /// where hashrate_hps = terahash * 10^12
 ///
 /// Note that 1/TARGET_DRR gives us target share rate.
-fn terahash_to_difficulty(terahash: u64) -> u64 {
+fn terahash_to_difficulty(terahash: u64) -> f64 {
     let hashrate_hps = terahash as f64 * 1e12;
-    let difficulty = hashrate_hps / (TARGET_DRR * 4_294_967_296.0);
-    difficulty as u64
+    hashrate_hps / (TARGET_DRR * 4_294_967_296.0)
 }
 
 #[cfg(test)]
@@ -120,20 +119,20 @@ mod tests {
     #[test]
     fn test_parse_difficulty_direct() {
         let result = parse_password("d=1000");
-        assert_eq!(result.difficulty, Some(1000));
+        assert_eq!(result.difficulty, Some(1000.0));
     }
 
     #[test]
     fn test_parse_difficulty_large_value() {
         let result = parse_password("d=999999");
-        assert_eq!(result.difficulty, Some(999999));
+        assert_eq!(result.difficulty, Some(999999.0));
     }
 
     #[test]
     fn test_parse_terahash() {
         let result = parse_password("th=1");
         // 1 TH/s = 10^12 / (0.3 * 2^32) = 776
-        assert_eq!(result.difficulty, Some(776));
+        assert_eq!(result.difficulty, Some(terahash_to_difficulty(1)));
     }
 
     #[test]
@@ -146,13 +145,13 @@ mod tests {
     #[test]
     fn test_difficulty_takes_priority_over_terahash() {
         let result = parse_password("d=500,th=100");
-        assert_eq!(result.difficulty, Some(500));
+        assert_eq!(result.difficulty, Some(500.0));
     }
 
     #[test]
     fn test_difficulty_in_middle_of_string() {
         let result = parse_password("someprefix,d=200,somesuffix");
-        assert_eq!(result.difficulty, Some(200));
+        assert_eq!(result.difficulty, Some(200.0));
     }
 
     #[test]
@@ -195,19 +194,19 @@ mod tests {
     #[test]
     fn test_case_insensitive_difficulty() {
         let result = parse_password("D=500");
-        assert_eq!(result.difficulty, Some(500));
+        assert_eq!(result.difficulty, Some(500.0));
     }
 
     #[test]
     fn test_case_insensitive_terahash() {
         let result = parse_password("TH=1");
-        assert_eq!(result.difficulty, Some(776));
+        assert_eq!(result.difficulty, Some(terahash_to_difficulty(1)));
     }
 
     #[test]
     fn test_space_separated_options() {
         let result = parse_password("password d=300");
-        assert_eq!(result.difficulty, Some(300));
+        assert_eq!(result.difficulty, Some(300.0));
     }
 
     #[test]
@@ -221,13 +220,13 @@ mod tests {
         // difficulty = th * 10^12 / (TARGET_DRR * 2^32)
         let divisor = TARGET_DRR * 4_294_967_296.0;
 
-        let diff_1th = (1e12 / divisor) as u64;
+        let diff_1th = (1e12 / divisor) as f64;
         assert_eq!(terahash_to_difficulty(1), diff_1th);
 
-        let diff_10th = (10e12 / divisor) as u64;
+        let diff_10th = (10e12 / divisor) as f64;
         assert_eq!(terahash_to_difficulty(10), diff_10th);
 
-        let diff_1000th = (1000e12 / divisor) as u64;
+        let diff_1000th = (1000e12 / divisor) as f64;
         assert_eq!(terahash_to_difficulty(1000), diff_1000th);
     }
 }

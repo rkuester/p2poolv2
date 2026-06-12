@@ -39,7 +39,7 @@ const POOL_STATS_DIR: &str = "pool";
 /// Returns true if a worker should be saved to disk.
 /// Keeps workers that have not expired (active or within the 6-hour grace period).
 fn should_save_worker(worker: &Worker, current_time: u64) -> bool {
-    worker.shares_valid_total > 0 && !worker.should_remove(current_time)
+    worker.shares_valid_total > 0.0 && !worker.should_remove(current_time)
 }
 
 /// Wrapper for `&HashMap<String, Worker>` that serializes only non-expired workers.
@@ -258,12 +258,12 @@ mod tests {
             start_time: 1234567890,
             lastupdate: Some(1234567890),
             accepted_total: 0,
-            accepted_difficulty_total: 0,
+            accepted_difficulty_total: 0.0,
             rejected_total: 0,
-            best_share: 0,
-            best_share_ever: 0,
+            best_share: 0.0,
+            best_share_ever: 0.0,
             users: HashMap::with_capacity(100),
-            pool_difficulty: 500000,
+            pool_difficulty: 500000.0,
         };
 
         // Save stats
@@ -303,12 +303,12 @@ mod tests {
             start_time: 1234567890,
             lastupdate: Some(1234567890),
             accepted_total: 0,
-            accepted_difficulty_total: 0,
+            accepted_difficulty_total: 0.0,
             rejected_total: 0,
-            best_share: 0,
-            best_share_ever: 0,
+            best_share: 0.0,
+            best_share_ever: 0.0,
             users: HashMap::with_capacity(100),
-            pool_difficulty: 500000,
+            pool_difficulty: 500000.0,
         };
 
         // Save should fail because directory doesn't exist

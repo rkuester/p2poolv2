@@ -192,12 +192,12 @@ pub(crate) async fn handle_submit<'a, D: DifficultyAdjusterTrait>(
 
     // If we are in testing mode and ignoring difficulty, accept share as meeting current difficulty
     let meets_session_difficulty = stratum_context.ignore_difficulty
-        || truediff >= session.difficulty_adjuster.get_current_difficulty() as u128;
+        || truediff >= session.difficulty_adjuster.get_current_difficulty();
 
     if meets_session_difficulty {
         let _ = stratum_context
             .metrics
-            .record_share_accepted(stratum_share, truediff as u64)
+            .record_share_accepted(stratum_share, truediff)
             .await;
     } else {
         let _ = stratum_context.metrics.record_share_rejected().await;
@@ -256,11 +256,13 @@ fn build_full_block(
 
 /// Use bitcoin mainnet max attainable target to convert the hash into difficulty
 /// This global difficulty to used to track difficult adjustment by the pool, independent of the chain that is being mined.
-fn get_true_difficulty(hash: &bitcoin::BlockHash) -> u128 {
+fn get_true_difficulty(hash: &bitcoin::BlockHash) -> f64 {
     let mut bytes = hash.to_byte_array();
     bytes.reverse();
     let diff = u128::from_str_radix(&hex::encode(&bytes[..16]), 16).unwrap();
-    (0xFFFF_u128 << (208 - 128)) / diff
+    // Compute in f64 so sub-1 difficulties survive instead of truncating to 0.
+    // `diff.max(1)` guards the astronomically unlikely all-zero high bits.
+    (0xFFFF_u128 << (208 - 128)) as f64 / diff.max(1) as f64
 }
 
 #[cfg(test)]
@@ -288,12 +290,13 @@ mod handle_submit_tests {
             .parse::<BlockHash>()
             .unwrap();
         let difficulty = get_true_difficulty(&hash);
-        assert_eq!(difficulty, 8226);
+        // f64 truediff is no longer truncated to an integer (was 8226).
+        assert!((difficulty - 8226.942230629274).abs() < 1e-6);
     }
 
     #[tokio::test]
     async fn test_handle_submit_meets_difficulty_should_submit() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -345,9 +348,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -390,7 +393,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_a_meets_difficulty_should_submit() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -439,9 +442,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -484,7 +487,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_with_version_rolling_meets_difficulty_should_submit() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -533,9 +536,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -569,14 +572,14 @@ mod handle_submit_tests {
             let mut mock = MockDifficultyAdjusterTrait::default();
             mock.expect_record_share_submission().returning(
                 |_difficulty, _job_id, _suggested_difficulty, _current_timestamp| {
-                    (Some(12345), false)
+                    (Some(12345.0), false)
                 },
             );
-            mock.expect_get_current_difficulty().returning(|| 1u64);
+            mock.expect_get_current_difficulty().returning(|| 1.0);
             mock
         });
 
-        let mut session = Session::<MockDifficultyAdjusterTrait>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<MockDifficultyAdjusterTrait>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -625,9 +628,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -648,7 +651,7 @@ mod handle_submit_tests {
                 Message::SetDifficulty(SetDifficultyNotification { method: _, params }),
             ] => {
                 assert_eq!(result, &Some(json!(true)));
-                assert_eq!(params[0], 12345);
+                assert_eq!(params[0], 12345.0);
             }
             _ => panic!("Expected SetDifficultyNotification message"),
         }
@@ -658,7 +661,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_with_stale_job_returns_error() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -693,9 +696,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -721,7 +724,7 @@ mod handle_submit_tests {
     #[tokio::test]
     async fn test_handle_submit_with_less_difficulty_than_session_even_if_we_meet_bitcoin_diff_should_increment_rejected()
      {
-        let mut session = Session::<DifficultyAdjuster>::new(10_000, 10_000, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(10_000.0, 10_000.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -769,9 +772,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -812,7 +815,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_duplicate_share_is_rejected() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -861,9 +864,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx: emissions_tx.clone(),
@@ -897,9 +900,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -931,7 +934,7 @@ mod handle_submit_tests {
     #[tokio::test]
     async fn test_handle_submit_accepts_low_difficulty_share_when_ignore_difficulty_is_true() {
         // Set high session difficulty (10_000) so the share won't meet it normally
-        let mut session = Session::<DifficultyAdjuster>::new(10_000, 10_000, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(10_000.0, 10_000.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -979,9 +982,9 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: true, // Ignore difficulty check
             validate_addresses: true,
             emissions_tx,
@@ -1011,14 +1014,14 @@ mod handle_submit_tests {
         assert_eq!(metrics_handle.get_metrics().await.accepted_total, 1);
         assert_eq!(
             metrics_handle.get_metrics().await.accepted_difficulty_total,
-            10000
+            10000.0
         );
         assert_eq!(metrics_handle.get_metrics().await.rejected_total, 0);
     }
 
     #[tokio::test]
     async fn test_handle_submit_not_subscribed_returns_error() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         // session.subscribed is false by default
         let submit = SimpleRequest::new_submit(
             1,
@@ -1047,8 +1050,8 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1,
-            minimum_difficulty: 1,
+            start_difficulty: 1.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,
@@ -1071,7 +1074,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_unknown_job_id_returns_invalid_jobid() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -1127,8 +1130,8 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1,
-            minimum_difficulty: 1,
+            start_difficulty: 1.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,
@@ -1154,7 +1157,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_validation_failure_returns_other_unknown_with_message() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         session.enonce1_hex = "deadbeef".to_string();
         session.user_id = Some(1);
@@ -1224,8 +1227,8 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1,
-            minimum_difficulty: 1,
+            start_difficulty: 1.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,
@@ -1252,7 +1255,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_bad_nonce_returns_error_not_panic() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -1305,8 +1308,8 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1,
-            minimum_difficulty: 1,
+            start_difficulty: 1.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,
@@ -1329,7 +1332,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_none_version_bits_returns_error_not_panic() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         let tracker_handle = start_tracker_actor();
 
@@ -1387,8 +1390,8 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1,
-            minimum_difficulty: 1,
+            start_difficulty: 1.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,
@@ -1414,7 +1417,7 @@ mod handle_submit_tests {
 
     #[tokio::test]
     async fn test_handle_submit_unauthorized_returns_error() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.subscribed = true;
         // user_id is None -- simulates a session where authorize partially
         // failed (username set but register_user errored)
@@ -1447,8 +1450,8 @@ mod handle_submit_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1,
-            minimum_difficulty: 1,
+            start_difficulty: 1.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,

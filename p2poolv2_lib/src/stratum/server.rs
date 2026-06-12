@@ -48,9 +48,9 @@ use tracing::{debug, error, info};
 pub struct StratumServer {
     pub hostname: String,
     pub port: u16,
-    pub start_difficulty: u64,
-    pub minimum_difficulty: u64,
-    pub maximum_difficulty: Option<u64>,
+    pub start_difficulty: f64,
+    pub minimum_difficulty: f64,
+    pub maximum_difficulty: Option<f64>,
     pub ignore_difficulty: bool,
     pub validate_addresses: bool,
     pub network: bitcoin::Network,
@@ -67,9 +67,9 @@ pub struct StratumServer {
 pub struct StratumServerBuilder {
     hostname: Option<String>,
     port: Option<u16>,
-    start_difficulty: Option<u64>,
-    minimum_difficulty: Option<u64>,
-    maximum_difficulty: Option<Option<u64>>,
+    start_difficulty: Option<f64>,
+    minimum_difficulty: Option<f64>,
+    maximum_difficulty: Option<Option<f64>>,
     ignore_difficulty: Option<bool>,
     validate_addresses: Option<bool>,
     network: Option<bitcoin::Network>,
@@ -93,17 +93,17 @@ impl StratumServerBuilder {
         self
     }
 
-    pub fn start_difficulty(mut self, start_difficulty: u64) -> Self {
+    pub fn start_difficulty(mut self, start_difficulty: f64) -> Self {
         self.start_difficulty = Some(start_difficulty);
         self
     }
 
-    pub fn minimum_difficulty(mut self, minimum_difficulty: u64) -> Self {
+    pub fn minimum_difficulty(mut self, minimum_difficulty: f64) -> Self {
         self.minimum_difficulty = Some(minimum_difficulty);
         self
     }
 
-    pub fn maximum_difficulty(mut self, maximum_difficulty: Option<u64>) -> Self {
+    pub fn maximum_difficulty(mut self, maximum_difficulty: Option<f64>) -> Self {
         self.maximum_difficulty = Some(maximum_difficulty);
         self
     }
@@ -360,9 +360,9 @@ pub(crate) struct StratumContext {
     pub notify_tx: NotifySender,
     pub tracker_handle: Arc<JobTracker>,
     pub bitcoindrpc_client: BitcoindRpcClient,
-    pub start_difficulty: u64,
-    pub minimum_difficulty: u64,
-    pub maximum_difficulty: Option<u64>,
+    pub start_difficulty: f64,
+    pub minimum_difficulty: f64,
+    pub maximum_difficulty: Option<f64>,
     pub ignore_difficulty: bool,
     pub validate_addresses: bool,
     pub emissions_tx: EmissionSender,
@@ -622,9 +622,9 @@ mod stratum_server_tests {
         let mut server = StratumServerBuilder::default()
             .hostname("127.0.0.1".to_string())
             .port(12345)
-            .start_difficulty(1)
-            .minimum_difficulty(1)
-            .maximum_difficulty(Some(2))
+            .start_difficulty(1.0)
+            .minimum_difficulty(1.0)
+            .maximum_difficulty(Some(2.0))
             .network(bitcoin::network::Network::Regtest)
             .version_mask(0x1fffe000)
             .shutdown_rx(shutdown_rx)
@@ -705,9 +705,9 @@ mod stratum_server_tests {
             )
             .unwrap(),
             metrics: metrics_handle,
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -788,7 +788,7 @@ mod stratum_server_tests {
         );
         assert_eq!(
             set_difficulty_json.get("params").unwrap(),
-            &serde_json::json!([10000]),
+            &serde_json::json!([10000.0]),
             "Set difficulty response should have params [10000]"
         );
 
@@ -827,9 +827,9 @@ mod stratum_server_tests {
             )
             .unwrap(),
             metrics: metrics_handle,
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -909,9 +909,9 @@ mod stratum_server_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -990,9 +990,9 @@ mod stratum_server_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -1091,9 +1091,9 @@ mod stratum_server_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -1211,9 +1211,9 @@ mod stratum_server_tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -1322,9 +1322,9 @@ mod stratum_server_tests {
                 )
                 .unwrap(),
                 metrics: metrics_handle,
-                start_difficulty: 10000,
-                minimum_difficulty: 1,
-                maximum_difficulty: Some(2),
+                start_difficulty: 10000.0,
+                minimum_difficulty: 1.0,
+                maximum_difficulty: Some(2.0),
                 ignore_difficulty: false,
                 validate_addresses: true,
                 emissions_tx,
@@ -1404,9 +1404,9 @@ mod stratum_server_tests {
                 )
                 .unwrap(),
                 metrics: metrics_handle,
-                start_difficulty: 10000,
-                minimum_difficulty: 1,
-                maximum_difficulty: Some(2),
+                start_difficulty: 10000.0,
+                minimum_difficulty: 1.0,
+                maximum_difficulty: Some(2.0),
                 ignore_difficulty: false,
                 validate_addresses: true,
                 emissions_tx,
@@ -1544,9 +1544,9 @@ mod stratum_server_tests {
             )
             .unwrap(),
             metrics: metrics_handle,
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -1673,9 +1673,9 @@ mod stratum_server_tests {
             )
             .unwrap(),
             metrics: metrics_handle,
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -1812,9 +1812,9 @@ mod stratum_server_tests {
             )
             .unwrap(),
             metrics: metrics_handle,
-            start_difficulty: 10000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 10000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -1915,9 +1915,9 @@ mod stratum_server_tests {
         let mut server = StratumServerBuilder::default()
             .hostname("127.0.0.1".to_string())
             .port(12399)
-            .start_difficulty(1)
-            .minimum_difficulty(1)
-            .maximum_difficulty(Some(2))
+            .start_difficulty(1.0)
+            .minimum_difficulty(1.0)
+            .maximum_difficulty(Some(2.0))
             .network(bitcoin::network::Network::Regtest)
             .version_mask(0x1fffe000)
             .max_connections(Some(1))

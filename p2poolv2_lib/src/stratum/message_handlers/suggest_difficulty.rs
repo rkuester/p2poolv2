@@ -58,11 +58,11 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_suggest_difficulty_valid_param() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         let request = SuggestDifficulty {
             id: Some(Id::Number(1)),
             method: "mining.suggest_difficulty".into(),
-            params: Cow::Owned(vec![1000]),
+            params: Cow::Owned(vec![1000.0]),
         };
 
         let result = handle_suggest_difficulty(request, &mut session).await;
@@ -71,20 +71,20 @@ mod tests {
         let messages = result.unwrap();
         assert_eq!(messages.len(), 1);
         if let Message::SetDifficulty(notification) = &messages[0] {
-            assert_eq!(notification.params[0], 1000);
+            assert_eq!(notification.params[0], 1000.0);
         } else {
             panic!("Expected SetDifficulty message");
         }
-        assert_eq!(session.suggested_difficulty, Some(1000));
+        assert_eq!(session.suggested_difficulty, Some(1000.0));
     }
 
     #[tokio::test]
     async fn test_handle_suggest_difficulty_should_respect_pool_max_difficulty() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, Some(100), 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, Some(100.0), 0x1fffe000);
         let request = SuggestDifficulty {
             id: Some(Id::Number(1)),
             method: "mining.suggest_difficulty".into(),
-            params: Cow::Owned(vec![1000]),
+            params: Cow::Owned(vec![1000.0]),
         };
 
         let result = handle_suggest_difficulty(request, &mut session).await;
@@ -93,10 +93,11 @@ mod tests {
         let messages = result.unwrap();
         assert_eq!(messages.len(), 1);
         if let Message::SetDifficulty(notification) = &messages[0] {
-            assert_eq!(notification.params[0], 100);
+            assert_eq!(notification.params[0], 100.0);
         } else {
             panic!("Expected SetDifficulty message");
         }
-        assert_eq!(session.suggested_difficulty, Some(100));
+        assert_eq!(session.suggested_difficulty, Some(100.0));
     }
 }
+

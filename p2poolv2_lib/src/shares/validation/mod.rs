@@ -696,8 +696,14 @@ impl DefaultShareValidator {
             share_header.fee,
         );
 
+        // Share-chain validation keeps integer fixed-point weights; convert to
+        // f64 only at the shared proportional-distribution boundary.
+        let address_difficulty_f64: HashMap<Address, f64> = address_difficulty_map
+            .iter()
+            .map(|(address, difficulty)| (address.clone(), *difficulty as f64))
+            .collect();
         append_proportional_distribution(
-            address_difficulty_map,
+            &address_difficulty_f64,
             remaining_after_fees,
             &mut distribution,
         )

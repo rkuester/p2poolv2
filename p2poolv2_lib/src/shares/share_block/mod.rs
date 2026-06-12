@@ -775,6 +775,10 @@ mod tests {
                 &header.fee_address,
                 header.fee,
             );
+            let address_difficulty_map: HashMap<bitcoin::Address, f64> = address_difficulty_map
+                .into_iter()
+                .map(|(address, difficulty)| (address, difficulty as f64))
+                .collect();
             append_proportional_distribution(
                 &address_difficulty_map,
                 remaining_after_fees,

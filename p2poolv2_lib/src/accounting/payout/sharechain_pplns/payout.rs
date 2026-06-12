@@ -31,6 +31,7 @@ use crate::shares::chain::chain_store_handle::ChainStoreHandle;
 #[cfg(not(test))]
 use crate::shares::chain::chain_store_handle::ChainStoreHandle;
 use bitcoin::{Address, Amount};
+use std::collections::HashMap;
 use std::error::Error;
 use std::sync::{Arc, RwLock};
 
@@ -67,7 +68,7 @@ impl PayoutDistribution for Payout {
         &mut self,
         distribution: &mut Vec<OutputPair>,
         chain_store_handle: &ChainStoreHandle,
-        total_difficulty: u128,
+        total_difficulty: f64,
         _total_amount: bitcoin::Amount,
         remaining_total_amount: Amount,
         bootstrap_address: Address,
@@ -76,7 +77,7 @@ impl PayoutDistribution for Payout {
             return Ok(());
         }
 
-        if total_difficulty == 0 {
+        if total_difficulty <= 0.0 {
             distribution.push(OutputPair {
                 address: bootstrap_address,
                 amount: remaining_total_amount,
@@ -91,7 +92,13 @@ impl PayoutDistribution for Payout {
             .expect("PPLNS window lock poisoned on write");
         window.update(chain_store_handle)?;
 
-        let address_difficulty_map = window.get_distribution(total_difficulty);
+        // The share-chain window keeps its integer fixed-point accounting; convert
+        // the f64 threshold and per-address weights at this boundary only.
+        let address_difficulty_map: HashMap<Address, f64> = window
+            .get_distribution(total_difficulty as u128)
+            .into_iter()
+            .map(|(address, difficulty)| (address, difficulty as f64))
+            .collect();
 
         if address_difficulty_map.is_empty() {
             distribution.push(OutputPair {
@@ -151,7 +158,7 @@ mod tests {
         let config = make_test_config();
         let total_amount = Amount::from_sat(100_000_000);
         let result = payout
-            .get_output_distribution(&mock, 1000, total_amount, &config)
+            .get_output_distribution(&mock, 1000.0, total_amount, &config)
             .unwrap();
 
         assert_eq!(result.len(), 1);
@@ -189,7 +196,7 @@ mod tests {
         let config = make_test_config();
         let total_amount = Amount::from_sat(100_000_000);
         let result = payout
-            .get_output_distribution(&mock, u128::MAX, total_amount, &config)
+            .get_output_distribution(&mock, u128::MAX as f64, total_amount, &config)
             .unwrap();
 
         assert_eq!(result.len(), 1);
@@ -238,7 +245,7 @@ mod tests {
         let config = make_test_config();
         let total_amount = Amount::from_sat(100_000_000);
         let result = payout
-            .get_output_distribution(&mock, u128::MAX, total_amount, &config)
+            .get_output_distribution(&mock, u128::MAX as f64, total_amount, &config)
             .unwrap();
 
         assert_eq!(result.len(), 2);
@@ -298,7 +305,7 @@ mod tests {
         let config = make_test_config();
         let total_amount = Amount::from_sat(100_000_000);
         let result = payout
-            .get_output_distribution(&mock, u128::MAX, total_amount, &config)
+            .get_output_distribution(&mock, u128::MAX as f64, total_amount, &config)
             .unwrap();
 
         // Uncle gets 9/10 of its difficulty, nephew gets base * 10 + 1/10 of uncle's difficulty.
@@ -379,7 +386,7 @@ mod tests {
         let config = make_test_config();
         let total_amount = Amount::from_sat(100_000_000);
         let result = payout
-            .get_output_distribution(&mock, u128::MAX, total_amount, &config)
+            .get_output_distribution(&mock, u128::MAX as f64, total_amount, &config)
             .unwrap();
 
         // Nephew gets base * 10 + 1/10 of each uncle's difficulty
@@ -455,7 +462,7 @@ mod tests {
         // Set total_difficulty to just one share's difficulty -- should include
         // the first (newest) share only
         let result = payout
-            .get_output_distribution(&mock, single_share_difficulty, total_amount, &config)
+            .get_output_distribution(&mock, single_share_difficulty as f64, total_amount, &config)
             .unwrap();
 
         // Only the newest share (header3) should be included
@@ -518,7 +525,7 @@ mod tests {
         // Set total_difficulty to two shares' worth -- should include
         // only the two newest shares (header3 and header2)
         let result = payout
-            .get_output_distribution(&mock, single_share_difficulty * 2, total_amount, &config)
+            .get_output_distribution(&mock, single_share_difficulty as f64 * 2.0, total_amount, &config)
             .unwrap();
 
         assert_eq!(result.len(), 2);
@@ -588,7 +595,7 @@ mod tests {
         let total_amount = Amount::from_sat(100_000_000);
 
         let result = payout
-            .get_output_distribution(&mock, u128::MAX, total_amount, &config)
+            .get_output_distribution(&mock, u128::MAX as f64, total_amount, &config)
             .unwrap();
 
         // Should have 3 addresses: miner A, miner B (uncle), miner C (nephew)

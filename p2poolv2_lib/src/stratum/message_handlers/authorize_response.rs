@@ -164,7 +164,7 @@ mod tests {
     #[tokio::test]
     async fn test_handle_authorize_first_time() {
         // Setup
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         let request = SimpleRequest::new_authorize(
             12345,
             "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".to_string(),
@@ -189,9 +189,9 @@ mod tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 1000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -253,7 +253,7 @@ mod tests {
             "Expected method to be 'mining.set_difficulty'"
         );
         assert_eq!(
-            difficulty_notification.params[0], 1000,
+            difficulty_notification.params[0], 1000.0,
             "Expected difficulty notification to match pool minimum difficulty"
         );
     }
@@ -261,7 +261,7 @@ mod tests {
     #[tokio::test]
     async fn test_handle_authorize_already_authorized() {
         // Setup
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.username = Some("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".to_string());
         let request = SimpleRequest::new_authorize(
             12345,
@@ -287,9 +287,9 @@ mod tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 1000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -319,7 +319,7 @@ mod tests {
     #[tokio::test]
     async fn test_register_user() {
         let (chain_store_handle, _temp_dir) = setup_test_chain_store_handle(true).await;
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         let btcaddress = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 
         // Execute
@@ -344,8 +344,8 @@ mod tests {
     async fn test_register_same_user_twice() {
         let (chain_store_handle, _temp_dir) = setup_test_chain_store_handle(true).await;
 
-        let mut session1 = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
-        let mut session2 = Session::<DifficultyAdjuster>::new(2, 2, None, 0x1fffe000);
+        let mut session1 = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
+        let mut session2 = Session::<DifficultyAdjuster>::new(2.0, 2.0, None, 0x1fffe000);
         let btcaddress = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 
         // Execute - register the same user twice
@@ -367,8 +367,8 @@ mod tests {
     async fn test_register_user_multiple_users() {
         let (chain_store_handle, _temp_dir) = setup_test_chain_store_handle(true).await;
 
-        let mut session1 = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
-        let mut session2 = Session::<DifficultyAdjuster>::new(2, 2, None, 0x1fffe000);
+        let mut session1 = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
+        let mut session2 = Session::<DifficultyAdjuster>::new(2.0, 2.0, None, 0x1fffe000);
         let btcaddress1 = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
         let btcaddress2 = "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7";
 
@@ -398,7 +398,7 @@ mod tests {
     #[tokio::test]
     async fn test_handle_authorize_invalid_username_first_attempt() {
         // Setup
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         let request = SimpleRequest::new_authorize(
             12345,
             "invalid_address_format".to_string(),
@@ -424,9 +424,9 @@ mod tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 1000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -495,7 +495,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_authorize_with_password_difficulty_override() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         let request = SimpleRequest::new_authorize(
             12345,
             "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".to_string(),
@@ -520,8 +520,8 @@ mod tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1000,
-            minimum_difficulty: 1,
+            start_difficulty: 1000.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,
@@ -536,13 +536,13 @@ mod tests {
         assert_eq!(session.password, Some("d=500".to_string()));
         assert_eq!(
             session.difficulty_adjuster.get_current_difficulty(),
-            500,
+            500.0,
             "Difficulty should be overridden to 500 from password"
         );
 
         if let Message::SetDifficulty(notification) = &messages[1] {
             assert_eq!(
-                notification.params[0], 500,
+                notification.params[0], 500.0,
                 "SetDifficulty notification should use password difficulty"
             );
         } else {
@@ -552,7 +552,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_authorize_password_difficulty_respects_minimum() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 100, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 100.0, None, 0x1fffe000);
         let request = SimpleRequest::new_authorize(
             12345,
             "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".to_string(),
@@ -577,8 +577,8 @@ mod tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1000,
-            minimum_difficulty: 100,
+            start_difficulty: 1000.0,
+            minimum_difficulty: 100.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,
@@ -592,13 +592,13 @@ mod tests {
 
         assert_eq!(
             session.difficulty_adjuster.get_current_difficulty(),
-            100,
+            100.0,
             "Difficulty should be clamped to pool minimum of 100"
         );
 
         if let Message::SetDifficulty(notification) = &messages[1] {
             assert_eq!(
-                notification.params[0], 100,
+                notification.params[0], 100.0,
                 "SetDifficulty notification should use clamped difficulty"
             );
         } else {
@@ -609,7 +609,7 @@ mod tests {
     #[tokio::test]
     async fn test_handle_authorize_invalid_username_second_attempt() {
         // Setup - session with auth_failed_once already true
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         session.auth_failed_once = true;
         let request = SimpleRequest::new_authorize(
             12345,
@@ -636,9 +636,9 @@ mod tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1000,
-            minimum_difficulty: 1,
-            maximum_difficulty: Some(2),
+            start_difficulty: 1000.0,
+            minimum_difficulty: 1.0,
+            maximum_difficulty: Some(2.0),
             ignore_difficulty: false,
             validate_addresses: true,
             emissions_tx,
@@ -674,7 +674,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_authorize_empty_params_returns_error_not_panic() {
-        let mut session = Session::<DifficultyAdjuster>::new(1, 1, None, 0x1fffe000);
+        let mut session = Session::<DifficultyAdjuster>::new(1.0, 1.0, None, 0x1fffe000);
         let request = SimpleRequest {
             id: Some(Id::Number(1)),
             method: std::borrow::Cow::Owned("mining.authorize".to_string()),
@@ -699,8 +699,8 @@ mod tests {
                 &bitcoinrpc_config.password,
             )
             .unwrap(),
-            start_difficulty: 1000,
-            minimum_difficulty: 1,
+            start_difficulty: 1000.0,
+            minimum_difficulty: 1.0,
             maximum_difficulty: None,
             ignore_difficulty: false,
             validate_addresses: true,

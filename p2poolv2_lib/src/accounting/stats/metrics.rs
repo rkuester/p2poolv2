@@ -38,17 +38,17 @@ pub struct PoolMetrics {
     /// Total number of shares accepted
     pub accepted_total: u64,
     /// Total difficulty of shares accepted
-    pub accepted_difficulty_total: u64,
+    pub accepted_difficulty_total: f64,
     /// Total rejected shares
     pub rejected_total: u64,
     /// Highest difficulty share on this start
-    pub best_share: u64,
+    pub best_share: f64,
     /// Highest difficulty share across restarts
-    pub best_share_ever: u64,
+    pub best_share_ever: f64,
     /// User metrics
     pub users: HashMap<String, User>,
     /// Current pool difficulty
-    pub pool_difficulty: u64,
+    pub pool_difficulty: f64,
 }
 
 impl Default for PoolMetrics {
@@ -56,16 +56,16 @@ impl Default for PoolMetrics {
         Self {
             lastupdate: None,
             accepted_total: 0,
-            accepted_difficulty_total: 0,
+            accepted_difficulty_total: 0.0,
             rejected_total: 0,
             start_time: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_secs(),
-            best_share: 0,
-            best_share_ever: 0,
+            best_share: 0.0,
+            best_share_ever: 0.0,
             users: HashMap::with_capacity(INITIAL_USER_MAP_CAPACITY),
-            pool_difficulty: 0,
+            pool_difficulty: 0.0,
         }
     }
 }
@@ -90,8 +90,8 @@ pub enum MetricsMessage {
     RecordShareAccepted {
         btcaddress: String,
         workername: String,
-        difficulty: u64,
-        truediff: u64,
+        difficulty: f64,
+        truediff: f64,
         response: oneshot::Sender<()>,
     },
     RecordShareRejected {
@@ -204,8 +204,8 @@ impl MetricsActor {
         &mut self,
         btcaddress: String,
         workername: String,
-        difficulty: u64,
-        truediff: u64,
+        difficulty: f64,
+        truediff: f64,
     ) {
         let current_unix_timestamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -238,7 +238,7 @@ impl MetricsActor {
             .entry(workername)
             .or_default();
         worker.active = true;
-        worker.best_share = 0;
+        worker.best_share = 0.0;
     }
 
     /// Decrement pool wide worker counts, if worker found as authorised. Unauthorised workers are not counted.
@@ -283,7 +283,7 @@ impl MetricsHandle {
     pub async fn record_share_accepted(
         &self,
         share: SimplePplnsShare,
-        truediff: u64,
+        truediff: f64,
     ) -> Result<(), tokio::sync::oneshot::error::RecvError> {
         let (response_tx, response_rx) = oneshot::channel();
         self.sender
@@ -424,7 +424,7 @@ mod tests {
     fn test_pool_metrics_default() {
         let metrics = PoolMetrics::default();
         assert!(metrics.lastupdate.is_none());
-        assert!(metrics.best_share == 0);
+        assert!(metrics.best_share == 0.0);
     }
 
     #[tokio::test]
@@ -437,7 +437,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 100,
+                    difficulty: 100.0,
                     btcaddress: Some("user1".to_string()),
                     workername: Some("worker1".to_string()),
                     n_time: 1000,
@@ -445,20 +445,20 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                110,
+                110.0,
             )
             .await;
 
         let metrics = handle.get_metrics().await;
         assert!(metrics.lastupdate.is_some());
-        assert_eq!(metrics.best_share, 110);
+        assert_eq!(metrics.best_share, 110.0);
 
         // Test that highest difficulty is updated correctly
         let _ = handle
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 50,
+                    difficulty: 50.0,
                     btcaddress: Some("user1".to_string()),
                     workername: Some("worker1".to_string()),
                     n_time: 1000,
@@ -466,17 +466,17 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                55,
+                55.0,
             )
             .await;
         let metrics = handle.get_metrics().await;
-        assert_eq!(metrics.best_share, 110);
+        assert_eq!(metrics.best_share, 110.0);
 
         let _ = handle
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 200,
+                    difficulty: 200.0,
                     btcaddress: Some("user1".to_string()),
                     workername: Some("worker1".to_string()),
                     n_time: 1000,
@@ -484,11 +484,11 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                220,
+                220.0,
             )
             .await;
         let metrics = handle.get_metrics().await;
-        assert_eq!(metrics.best_share, 220);
+        assert_eq!(metrics.best_share, 220.0);
     }
 
     #[tokio::test]
@@ -517,7 +517,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 1000,
+                    difficulty: 1000.0,
                     btcaddress: Some("user1".to_string()),
                     workername: Some("worker1".to_string()),
                     n_time: 1000,
@@ -525,14 +525,14 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                1100,
+                1100.0,
             )
             .await;
         let _ = handle
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 2000,
+                    difficulty: 2000.0,
                     btcaddress: Some("user1".to_string()),
                     workername: Some("worker1".to_string()),
                     n_time: 1000,
@@ -540,7 +540,7 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                2200,
+                2200.0,
             )
             .await;
         let _ = handle.record_share_rejected().await;
@@ -559,7 +559,7 @@ mod tests {
 
         let metrics = handle.get_metrics().await;
         // After commit, the metrics should be reset
-        assert_eq!(metrics.best_share, 2200);
+        assert_eq!(metrics.best_share, 2200.0);
     }
 
     #[tokio::test]
@@ -577,7 +577,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 123,
+                    difficulty: 123.0,
                     btcaddress: Some("user1".to_string()),
                     workername: Some("worker1".to_string()),
                     n_time: 1000,
@@ -585,7 +585,7 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                134,
+                134.0,
             )
             .await;
         let _ = handle.record_share_rejected().await;
@@ -606,7 +606,7 @@ mod tests {
                 .contains_key("workerD")
         );
         assert_eq!(metrics.accepted_total, 1);
-        assert_eq!(metrics.accepted_difficulty_total, 123);
+        assert_eq!(metrics.accepted_difficulty_total, 123.0);
         assert_eq!(metrics.rejected_total, 1);
 
         // save and reload metrics to verify persistence
@@ -650,7 +650,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 77,
+                    difficulty: 77.0,
                     btcaddress: Some(btcaddress.clone()),
                     workername: Some(workername.clone()),
                     n_time: 3000,
@@ -658,7 +658,7 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                84,
+                84.0,
             )
             .await;
 
@@ -668,8 +668,8 @@ mod tests {
         // Check that worker exists and is active
         assert!(worker.active);
         // Check that user stats are updated
-        assert_eq!(user.shares_valid_total, 77);
-        assert_eq!(user.best_share, 84);
+        assert_eq!(user.shares_valid_total, 77.0);
+        assert_eq!(user.best_share, 84.0);
         assert!(user.last_share_at > 0);
     }
 
@@ -694,7 +694,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 10,
+                    difficulty: 10.0,
                     btcaddress: Some("userA".to_string()),
                     workername: Some("workerA1".to_string()),
                     n_time: 4000,
@@ -702,14 +702,14 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                11,
+                11.0,
             )
             .await;
         let _ = handle
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 20,
+                    difficulty: 20.0,
                     btcaddress: Some("userA".to_string()),
                     workername: Some("workerA2".to_string()),
                     n_time: 5000,
@@ -717,14 +717,14 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                22,
+                22.0,
             )
             .await;
         let _ = handle
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 30,
+                    difficulty: 30.0,
                     btcaddress: Some("userB".to_string()),
                     workername: Some("workerB1".to_string()),
                     n_time: 6000,
@@ -732,21 +732,21 @@ mod tests {
                     extranonce2: "test_extra".to_string(),
                     nonce: "test_nonce".to_string(),
                 },
-                33,
+                33.0,
             )
             .await;
 
         let metrics = handle.get_metrics().await;
 
         let user_a = metrics.users.get("userA").unwrap();
-        assert_eq!(user_a.shares_valid_total, 30);
-        assert_eq!(user_a.best_share, 22);
+        assert_eq!(user_a.shares_valid_total, 30.0);
+        assert_eq!(user_a.best_share, 22.0);
         assert!(user_a.workers.contains_key("workerA1"));
         assert!(user_a.workers.contains_key("workerA2"));
 
         let user_b = metrics.users.get("userB").unwrap();
-        assert_eq!(user_b.shares_valid_total, 30);
-        assert_eq!(user_b.best_share, 33);
+        assert_eq!(user_b.shares_valid_total, 30.0);
+        assert_eq!(user_b.best_share, 33.0);
         assert!(user_b.workers.contains_key("workerB1"));
     }
 
@@ -765,7 +765,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 1000,
+                    difficulty: 1000.0,
                     btcaddress: Some("miner1".to_string()),
                     workername: Some("rig1".to_string()),
                     n_time: 1000,
@@ -773,7 +773,7 @@ mod tests {
                     extranonce2: "extra1".to_string(),
                     nonce: "nonce1".to_string(),
                 },
-                5500,
+                5500.0,
             )
             .await;
 
@@ -781,7 +781,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 1000,
+                    difficulty: 1000.0,
                     btcaddress: Some("miner1".to_string()),
                     workername: Some("rig1".to_string()),
                     n_time: 1001,
@@ -789,7 +789,7 @@ mod tests {
                     extranonce2: "extra2".to_string(),
                     nonce: "nonce2".to_string(),
                 },
-                3200,
+                3200.0,
             )
             .await;
 
@@ -801,9 +801,9 @@ mod tests {
             .workers
             .get("rig1")
             .unwrap();
-        assert_eq!(worker.shares_valid_total, 2000);
-        assert_eq!(worker.best_share, 5500);
-        assert_eq!(worker.best_share_ever, 5500);
+        assert_eq!(worker.shares_valid_total, 2000.0);
+        assert_eq!(worker.best_share, 5500.0);
+        assert_eq!(worker.best_share_ever, 5500.0);
 
         // Worker disconnects
         let _ = handle
@@ -819,9 +819,9 @@ mod tests {
         let metrics = handle.get_metrics().await;
         let user = metrics.users.get("miner1").unwrap();
         let worker = user.workers.get("rig1").unwrap();
-        assert_eq!(worker.shares_valid_total, 2000);
-        assert_eq!(worker.best_share, 0);
-        assert_eq!(worker.best_share_ever, 5500);
+        assert_eq!(worker.shares_valid_total, 2000.0);
+        assert_eq!(worker.best_share, 0.0);
+        assert_eq!(worker.best_share_ever, 5500.0);
         assert!(worker.active);
 
         // New shares accumulate on top of existing stats
@@ -829,7 +829,7 @@ mod tests {
             .record_share_accepted(
                 SimplePplnsShare {
                     user_id: 1,
-                    difficulty: 1000,
+                    difficulty: 1000.0,
                     btcaddress: Some("miner1".to_string()),
                     workername: Some("rig1".to_string()),
                     n_time: 2000,
@@ -837,16 +837,16 @@ mod tests {
                     extranonce2: "extra3".to_string(),
                     nonce: "nonce3".to_string(),
                 },
-                4100,
+                4100.0,
             )
             .await;
 
         let metrics = handle.get_metrics().await;
         let user = metrics.users.get("miner1").unwrap();
         let worker = user.workers.get("rig1").unwrap();
-        assert_eq!(worker.shares_valid_total, 3000);
-        assert_eq!(user.shares_valid_total, 3000);
-        assert_eq!(worker.best_share, 4100);
-        assert_eq!(worker.best_share_ever, 5500);
+        assert_eq!(worker.shares_valid_total, 3000.0);
+        assert_eq!(user.shares_valid_total, 3000.0);
+        assert_eq!(worker.best_share, 4100.0);
+        assert_eq!(worker.best_share_ever, 5500.0);
     }
 }
