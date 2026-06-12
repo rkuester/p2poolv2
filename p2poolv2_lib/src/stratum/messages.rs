@@ -119,8 +119,8 @@ pub struct SimpleRequest<'a> {
 }
 
 /// Suggested difficulty request uses a vector of numbers of size one as params.
-/// Difficulty is an f64 so a slow worker can suggest a fractional (< 1) target;
-/// serde reads both integer and float JSON into f64.
+/// Params are kept as raw JSON values; the handler reads the difficulty with
+/// `.as_f64()`, so a slow worker can suggest a fractional (< 1) target.
 /// This is different from SimpleRequest using a vector of string.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SuggestDifficulty<'a> {
@@ -128,8 +128,13 @@ pub struct SuggestDifficulty<'a> {
     pub id: Option<Id>,
     #[serde(borrow)]
     pub method: Cow<'a, str>,
-    #[serde(borrow, default)]
-    pub params: Cow<'a, Vec<f64>>,
+    // Hold raw JSON values rather than Vec<f64>: deserializing a buffered float
+    // into Vec<f64> inside this untagged Request enum fails (serde can't revisit
+    // an f64 through the untagged content buffer), which would reject a slow
+    // worker's fractional mining.suggest_difficulty. Value parses any number;
+    // the handler reads it with `.as_f64()`.
+    #[serde(default)]
+    pub params: Vec<Value>,
 }
 
 /// Struct for mining.configure messages

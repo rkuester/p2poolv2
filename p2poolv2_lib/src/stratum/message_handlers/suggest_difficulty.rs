@@ -29,11 +29,11 @@ pub async fn handle_suggest_difficulty<'a, D: DifficultyAdjusterTrait>(
 ) -> Result<Vec<Message<'a>>, Error> {
     debug!("Handling mining.suggest_difficulty message");
 
-    match message.params.first() {
+    match message.params.first().and_then(|p| p.as_f64()) {
         Some(param) => {
             let difficulty = session
                 .difficulty_adjuster
-                .apply_difficulty_constraints(*param, Some(*param));
+                .apply_difficulty_constraints(param, Some(param));
             session.suggested_difficulty = Some(difficulty);
             session
                 .difficulty_adjuster
@@ -54,7 +54,6 @@ mod tests {
     use super::*;
     use crate::stratum::difficulty_adjuster::DifficultyAdjuster;
     use crate::stratum::messages::Id;
-    use std::borrow::Cow;
 
     #[tokio::test]
     async fn test_handle_suggest_difficulty_valid_param() {
@@ -62,7 +61,7 @@ mod tests {
         let request = SuggestDifficulty {
             id: Some(Id::Number(1)),
             method: "mining.suggest_difficulty".into(),
-            params: Cow::Owned(vec![1000.0]),
+            params: vec![serde_json::json!(1000.0)],
         };
 
         let result = handle_suggest_difficulty(request, &mut session).await;
@@ -84,7 +83,7 @@ mod tests {
         let request = SuggestDifficulty {
             id: Some(Id::Number(1)),
             method: "mining.suggest_difficulty".into(),
-            params: Cow::Owned(vec![1000.0]),
+            params: vec![serde_json::json!(1000.0)],
         };
 
         let result = handle_suggest_difficulty(request, &mut session).await;
