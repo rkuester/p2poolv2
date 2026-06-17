@@ -585,6 +585,7 @@ mod tests {
             template.height as u64,
             0,
             Extranonce::default(),
+            0.0,
         )
     }
 

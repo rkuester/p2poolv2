@@ -86,6 +86,7 @@ pub async fn handle_stratum_share(
             blocktemplate.height as u64,
             coinbase_nsecs,
             extranonce,
+            pplns.difficulty,
         );
 
         let share_block = ShareBlock {

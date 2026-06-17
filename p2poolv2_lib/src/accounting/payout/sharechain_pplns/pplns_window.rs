@@ -271,7 +271,7 @@ impl PplnsWindow {
         let entries = candidate_headers
             .iter()
             .map(|(blockhash, header)| {
-                let difficulty = header.get_difficulty(self.network);
+                let difficulty = header.payout_weight(self.network);
                 let uncle_entries = resolve_uncle_entries(&header.uncles, &uncle_lookup_table);
                 self.build_confirmed_entry(
                     *blockhash,
@@ -624,7 +624,7 @@ impl PplnsWindow {
             header,
         } in confirmed_headers.into_iter().rev()
         {
-            let difficulty = header.get_difficulty(self.network);
+            let difficulty = header.payout_weight(self.network);
             let uncle_entries = resolve_uncle_entries(&header.uncles, &uncle_lookup_table);
             let entry = self.build_confirmed_entry(
                 blockhash,
@@ -725,7 +725,7 @@ impl PplnsWindow {
         let uncle_headers = chain_store_handle.get_share_headers(uncle_hashes)?;
         let mut uncle_lookup = HashMap::with_capacity(uncle_headers.len());
         for (blockhash, header) in uncle_headers {
-            let difficulty = header.get_difficulty(self.network);
+            let difficulty = header.payout_weight(self.network);
             let uncle_entry = self.build_uncle_entry(header.miner_bitcoin_address, difficulty);
             uncle_lookup.insert(blockhash, uncle_entry);
         }
@@ -863,7 +863,7 @@ mod tests {
             header.block_hash(),
             height,
             header.miner_bitcoin_address.clone(),
-            header.get_difficulty(TEST_NETWORK),
+            header.payout_weight(TEST_NETWORK),
             Vec::new(),
         )
     }
@@ -1371,6 +1371,36 @@ mod tests {
         // paid, proving the exclusion above is the count bound, not the data.
         let unbounded = load(10);
         assert!(unbounded.contains_key(&inactive.miner_bitcoin_address));
+    }
+
+    /// Payout weight must follow each share's assigned (per-miner) difficulty,
+    /// not the share-block count. Two miners with equal share COUNT but a 2:1
+    /// assigned-difficulty ratio must split 2:1, so a miner at a low per-miner
+    /// difficulty is not over-rewarded for producing many easy shares.
+    #[test]
+    fn test_payout_weights_by_assigned_difficulty_not_count() {
+        let genesis = BlockHash::all_zeros();
+        let mut header_a = build_test_header(&genesis.to_string(), PUBKEY_G, 2);
+        let mut header_b = build_test_header(&header_a.block_hash().to_string(), PUBKEY_2G, 2);
+        // One share each (equal count), but A is assigned twice B's difficulty.
+        header_a.assigned_difficulty_bits = 2.0_f64.to_bits();
+        header_b.assigned_difficulty_bits = 1.0_f64.to_bits();
+
+        let mut window = PplnsWindow::new(TEST_NETWORK);
+        let entry_b = entry_from_header(&mut window, &header_b, 1);
+        let entry_a = entry_from_header(&mut window, &header_a, 0);
+        window.add_to_running_total(&entry_b);
+        window.confirmed_entries.push_back(entry_b);
+        window.add_to_running_total(&entry_a);
+        window.confirmed_entries.push_back(entry_a);
+
+        let result = window.get_distribution(u128::MAX);
+        let a = result[&header_a.miner_bitcoin_address] as f64;
+        let b = result[&header_b.miner_bitcoin_address] as f64;
+        assert!(
+            (a / b - 2.0).abs() < 1e-9,
+            "expected 2:1 payout by assigned difficulty, got {a}:{b}"
+        );
     }
 
     #[test]

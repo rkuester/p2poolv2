@@ -92,7 +92,24 @@ pub struct ShareHeader {
     /// Combined extranonce (enonce1 || enonce2) from the stratum submission
     #[serde(default)]
     pub extranonce: Extranonce,
+    /// The difficulty the submitting miner was assigned for this share (its
+    /// session/vardiff difficulty), as the IEEE-754 bits of an f64. Stored as
+    /// `u64` so ShareHeader keeps `Eq`; read it via `assigned_difficulty()`.
+    /// Used ONLY for weighting PPLNS payout, so a miner running at a low
+    /// per-miner difficulty is not over-rewarded for producing many easy
+    /// shares. Chain work still uses `bits` (the shared pool target). Defaults
+    /// to 0 for headers that predate this field; payout weighting falls back
+    /// to `bits` then.
+    #[serde(default)]
+    pub assigned_difficulty_bits: u64,
 }
+
+/// Fixed-point scale for representing a share's (possibly sub-1) assigned
+/// difficulty as the `u128` weight the PPLNS window accumulates. Multiplying
+/// every share's f64 difficulty by the same constant preserves their ratios
+/// while keeping the window's integer math; the absolute scale is irrelevant
+/// because the window is bounded by share count, not by this weight.
+pub(crate) const ASSIGNED_DIFFICULTY_FIXED_POINT: f64 = 1e12;
 
 /// Encode an optional address as a bool flag followed by the address string when present.
 fn encode_optional_address_string<W: bitcoin::io::Write + ?Sized>(
@@ -143,6 +160,27 @@ impl ShareHeader {
         Target::from_compact(self.bits).difficulty(network)
     }
 
+    /// Weight this share contributes to the PPLNS payout window, as a u128.
+    ///
+    /// Uses the miner's assigned (per-miner) difficulty scaled to fixed point,
+    /// so payout tracks actual work even when miners run at different
+    /// difficulties. Falls back to the pool-target difficulty (`bits`) when no
+    /// assigned difficulty is recorded, preserving behavior for pre-field
+    /// headers and for callers that do not set it.
+    pub(crate) fn payout_weight(&self, network: bitcoin::Network) -> u128 {
+        let assigned = self.assigned_difficulty();
+        if assigned > 0.0 {
+            ((assigned * ASSIGNED_DIFFICULTY_FIXED_POINT).round() as u128).max(1)
+        } else {
+            self.get_difficulty(network)
+        }
+    }
+
+    /// The miner's assigned difficulty for this share as f64 (0.0 if unset).
+    pub(crate) fn assigned_difficulty(&self) -> f64 {
+        f64::from_bits(self.assigned_difficulty_bits)
+    }
+
     /// Build a ShareHeader from a commitment and a bitcoin header
     /// which contains a coinbase matching the commitment.
     ///
@@ -157,6 +195,7 @@ impl ShareHeader {
         height: u64,
         coinbase_nsecs: u64,
         extranonce: Extranonce,
+        assigned_difficulty: f64,
     ) -> Self {
         Self {
             prev_share_blockhash: commitment.prev_share_blockhash,
@@ -176,6 +215,7 @@ impl ShareHeader {
             bitcoin_height: height,
             coinbase_nsecs,
             extranonce,
+            assigned_difficulty_bits: assigned_difficulty.to_bits(),
         }
     }
 
@@ -225,6 +265,10 @@ impl Encodable for ShareHeader {
         len += self.bitcoin_height.consensus_encode(w)?;
         len += self.coinbase_nsecs.consensus_encode(w)?;
         len += self.extranonce.consensus_encode(w)?;
+        // NOTE: assigned_difficulty_bits is deliberately NOT part of the
+        // consensus encoding (and thus not part of block_hash): the bitcoin
+        // coinbase commits to block_hash, so it must stay stable. It is payout
+        // metadata persisted out-of-band by the share store.
         Ok(len)
     }
 }
@@ -270,6 +314,9 @@ impl Decodable for ShareHeader {
         let bitcoin_height = u64::consensus_decode(r)?;
         let coinbase_nsecs = u64::consensus_decode(r)?;
         let extranonce = Extranonce::consensus_decode(r)?;
+        // Not in the consensus encoding (see consensus_encode); defaults to 0
+        // here and is populated from the store's side-channel after load.
+        let assigned_difficulty_bits = 0u64;
 
         Ok(ShareHeader {
             prev_share_blockhash,
@@ -289,6 +336,7 @@ impl Decodable for ShareHeader {
             bitcoin_height,
             coinbase_nsecs,
             extranonce,
+            assigned_difficulty_bits,
         })
     }
 }
@@ -394,6 +442,7 @@ impl ShareBlock {
             bitcoin_height: genesis_data.bitcoin_height,
             coinbase_nsecs: 0,
             extranonce: Extranonce::default(),
+            assigned_difficulty_bits: 0,
         };
         Ok(Self {
             header,
@@ -678,6 +727,7 @@ mod tests {
             1,
             0,
             Extranonce::default(),
+            0.0,
         );
 
         assert_eq!(header.prev_share_blockhash, cloned.prev_share_blockhash);

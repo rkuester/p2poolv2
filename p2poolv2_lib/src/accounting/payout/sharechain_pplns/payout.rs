@@ -108,12 +108,14 @@ impl PayoutDistribution for Payout {
             .expect("PPLNS window lock poisoned on write");
         window.update(chain_store_handle)?;
 
-        // The share-chain window keeps its integer fixed-point accounting; convert
-        // the f64 threshold and per-address weights at this boundary only. Round
-        // the threshold up so a positive sub-1 window does not floor to 0, which
-        // would return an empty distribution and divert the reward to bootstrap.
+        // The window is bounded by share count (pplns_window_shares), and each
+        // entry is weighted by the miner's assigned difficulty in fixed-point
+        // units that are not comparable to this f64 difficulty threshold (which
+        // is derived from the network/pool target). Pass an unreachable
+        // threshold so the count bound is the sole window limit; the proportional
+        // split depends only on the relative weights, not the threshold value.
         let address_difficulty_map: HashMap<Address, f64> = window
-            .get_distribution(total_difficulty.ceil() as u128)
+            .get_distribution(u128::MAX)
             .into_iter()
             .map(|(address, difficulty)| (address, difficulty as f64))
             .collect();
@@ -437,9 +439,6 @@ mod tests {
         let miner3 = header3.miner_bitcoin_address.to_string();
         let tip_hash = header3.block_hash();
 
-        // Difficulty per share (from bits)
-        let single_share_difficulty = header1.get_difficulty(bitcoin::Network::Signet);
-
         // Newest-to-oldest order
         let confirmed_headers = vec![
             ConfirmedHeaderResult {
@@ -473,14 +472,14 @@ mod tests {
         mock.expect_get_share_headers()
             .returning(|_| Ok(Vec::new()));
 
-        let mut payout = Payout::new(bitcoin::Network::Signet);
+        // Window of one share-block: only the newest share is included
+        // (count bound, not difficulty threshold).
+        let mut payout = Payout::with_window_shares(bitcoin::Network::Signet, Some(1));
         let config = make_test_config();
         let total_amount = Amount::from_sat(100_000_000);
 
-        // Set total_difficulty to just one share's difficulty -- should include
-        // the first (newest) share only
         let result = payout
-            .get_output_distribution(&mock, single_share_difficulty as f64, total_amount, &config)
+            .get_output_distribution(&mock, 1.0, total_amount, &config)
             .unwrap();
 
         // Only the newest share (header3) should be included
@@ -501,8 +500,6 @@ mod tests {
         let miner3 = header3.miner_bitcoin_address.to_string();
         let tip_hash = header3.block_hash();
 
-        let single_share_difficulty = header1.get_difficulty(bitcoin::Network::Signet);
-
         // Newest-to-oldest order
         let confirmed_headers = vec![
             ConfirmedHeaderResult {
@@ -536,14 +533,14 @@ mod tests {
         mock.expect_get_share_headers()
             .returning(|_| Ok(Vec::new()));
 
-        let mut payout = Payout::new(bitcoin::Network::Signet);
+        // Window of two share-blocks: only the two newest shares (header3,
+        // header2) are included (count bound, not difficulty threshold).
+        let mut payout = Payout::with_window_shares(bitcoin::Network::Signet, Some(2));
         let config = make_test_config();
         let total_amount = Amount::from_sat(100_000_000);
 
-        // Set total_difficulty to two shares' worth -- should include
-        // only the two newest shares (header3 and header2)
         let result = payout
-            .get_output_distribution(&mock, single_share_difficulty as f64 * 2.0, total_amount, &config)
+            .get_output_distribution(&mock, 1.0, total_amount, &config)
             .unwrap();
 
         assert_eq!(result.len(), 2);

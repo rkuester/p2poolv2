@@ -96,6 +96,18 @@ impl Store {
         let mut encoded_header = Vec::new();
         header.consensus_encode(&mut encoded_header)?;
         batch.put_cf::<&[u8], Vec<u8>>(&header_cf, blockhash.as_ref(), encoded_header);
+        // Persist the assigned difficulty out-of-band (not in the header's
+        // consensus encoding / block_hash), keyed by block_hash, for PPLNS
+        // payout weighting on reload.
+        let assigned_cf = self
+            .db
+            .cf_handle(&ColumnFamily::ShareAssignedDifficulty)
+            .unwrap();
+        batch.put_cf::<&[u8], Vec<u8>>(
+            &assigned_cf,
+            blockhash.as_ref(),
+            header.assigned_difficulty_bits.to_be_bytes().to_vec(),
+        );
         Ok(())
     }
 
@@ -224,10 +236,30 @@ impl Store {
             .map(|h| (&header_cf, consensus::serialize(h)))
             .collect::<Vec<_>>();
         let results = self.db.multi_get_cf(keys);
+        // Fetch the out-of-band assigned difficulties in the same order, so the
+        // reloaded headers carry the per-share payout weight.
+        let assigned_cf = self
+            .db
+            .cf_handle(&ColumnFamily::ShareAssignedDifficulty)
+            .unwrap();
+        let assigned_keys = blockhashes
+            .iter()
+            .map(|h| (&assigned_cf, consensus::serialize(h)))
+            .collect::<Vec<_>>();
+        let assigned_results = self.db.multi_get_cf(assigned_keys);
         let mut share_headers = Vec::with_capacity(blockhashes.len());
-        for (blockhash, result) in blockhashes.iter().zip(results.into_iter()) {
+        for ((blockhash, result), assigned) in blockhashes
+            .iter()
+            .zip(results.into_iter())
+            .zip(assigned_results.into_iter())
+        {
             if let Ok(Some(data)) = result {
-                if let Ok(header) = encode::deserialize::<ShareHeader>(&data) {
+                if let Ok(mut header) = encode::deserialize::<ShareHeader>(&data) {
+                    if let Ok(Some(bytes)) = assigned {
+                        if let Ok(arr) = <[u8; 8]>::try_from(bytes.as_slice()) {
+                            header.assigned_difficulty_bits = u64::from_be_bytes(arr);
+                        }
+                    }
                     share_headers.push((*blockhash, header));
                 }
             }

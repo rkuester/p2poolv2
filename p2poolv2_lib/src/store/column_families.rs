@@ -34,6 +34,10 @@ pub enum ColumnFamily {
     SpendsIndex,
     Header,
     TemplateMerkleBranches,
+    /// Per-share assigned (per-miner) difficulty for PPLNS payout weighting,
+    /// keyed by share block_hash. Kept out of the header's consensus encoding
+    /// so block_hash (committed by the bitcoin coinbase) stays stable.
+    ShareAssignedDifficulty,
 }
 
 impl ColumnFamily {
@@ -56,6 +60,7 @@ impl ColumnFamily {
             ColumnFamily::SpendsIndex => "spends_index",
             ColumnFamily::Header => "header",
             ColumnFamily::TemplateMerkleBranches => "template_merkle_branches",
+            ColumnFamily::ShareAssignedDifficulty => "share_assigned_difficulty",
         }
     }
 }

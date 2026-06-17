@@ -472,6 +472,7 @@ pub fn build_block_from_work_components(path: &str, nsecs: u64) -> ShareBlock {
         bitcoin_height: template.height as u64,
         coinbase_nsecs: TEST_COINBASE_NSECS,
         extranonce: Extranonce::default(),
+        assigned_difficulty_bits: 0,
     };
 
     let template_merkle_branches = build_merkle_branches_for_template(&template)
@@ -724,6 +725,7 @@ fn test_share_block(
         bitcoin_height: 1,
         coinbase_nsecs: TEST_COINBASE_NSECS,
         extranonce: Extranonce::default(),
+        assigned_difficulty_bits: 0,
     };
 
     ShareBlock {
@@ -826,6 +828,7 @@ impl TestShareHeaderBuilder {
             bitcoin_height: 1,
             coinbase_nsecs: TEST_COINBASE_NSECS,
             extranonce: Extranonce::default(),
+            assigned_difficulty_bits: 0,
         }
     }
 }

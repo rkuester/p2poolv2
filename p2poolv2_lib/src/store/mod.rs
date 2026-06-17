@@ -180,6 +180,11 @@ impl Store {
             RocksDbOptions::default(),
         );
 
+        let share_assigned_difficulty_cf = ColumnFamilyDescriptor::new(
+            ColumnFamily::ShareAssignedDifficulty,
+            RocksDbOptions::default(),
+        );
+
         let cfs = vec![
             block_metadata_cf_descriptor,
             block_txids_cf,
@@ -198,6 +203,7 @@ impl Store {
             spends_index_cf,
             header_cf,
             template_merkle_branches_cf,
+            share_assigned_difficulty_cf,
         ];
 
         // for the db too, we use default options for now
