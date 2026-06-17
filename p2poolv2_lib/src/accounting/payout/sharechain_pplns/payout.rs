@@ -24,7 +24,9 @@ use crate::accounting::OutputPair;
 use crate::accounting::payout::payout_distribution::{
     PayoutDistribution, append_proportional_distribution,
 };
-use crate::accounting::payout::sharechain_pplns::pplns_window::PplnsWindow;
+use crate::accounting::payout::sharechain_pplns::pplns_window::{
+    DEFAULT_PPLNS_WINDOW_SHARES, PplnsWindow,
+};
 #[cfg(test)]
 #[mockall_double::double]
 use crate::shares::chain::chain_store_handle::ChainStoreHandle;
@@ -46,10 +48,24 @@ pub struct Payout {
 }
 
 impl Payout {
-    /// Create a new Payout with an empty PPLNS window for the given network.
+    /// Create a new Payout with an empty PPLNS window for the given network,
+    /// using the default window length.
     pub fn new(network: bitcoin::Network) -> Self {
         Self {
             pplns_window: Arc::new(RwLock::new(PplnsWindow::new(network))),
+        }
+    }
+
+    /// Create a Payout with the PPLNS window length (in share-blocks) from
+    /// config. `window_shares` of None uses DEFAULT_PPLNS_WINDOW_SHARES.
+    pub fn with_window_shares(network: bitcoin::Network, window_shares: Option<u64>) -> Self {
+        let n = window_shares
+            .map(|v| v as usize)
+            .unwrap_or(DEFAULT_PPLNS_WINDOW_SHARES);
+        Self {
+            pplns_window: Arc::new(RwLock::new(
+                PplnsWindow::new(network).with_max_window_shares(n),
+            )),
         }
     }
 

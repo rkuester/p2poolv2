@@ -39,6 +39,14 @@ use tracing::debug;
 /// Provide a 10% buffer 120,960 * 1.1 = 133056
 pub(crate) const MAX_PPLNS_WINDOW_SHARES: usize = 133056;
 
+/// Default PPLNS payout window length, in share-blocks, when the config does
+/// not set `pplns_window_shares`. The window is bounded by this count in
+/// addition to the difficulty threshold, so an inactive miner ages out after
+/// this many newer share-blocks even when the difficulty threshold is never
+/// reached (e.g. on a low-difficulty signet where the pool difficulty has
+/// drifted above the historical share-block difficulties).
+pub const DEFAULT_PPLNS_WINDOW_SHARES: usize = 2160;
+
 /// Scale factor applied to all difficulty contributions.
 /// Allows integer representation of 90%/10% uncle/nephew weighting.
 pub(crate) const DIFFICULTY_SCALE: u128 = 10;
@@ -107,10 +115,15 @@ pub struct PplnsWindow {
     address_keys: AddressKeys,
     /// Bitcoin network used for computing integer difficulty from Target.
     pub(crate) network: bitcoin::Network,
+    /// Maximum number of most-recent share-blocks the payout distribution may
+    /// span. Bounds the window by count in addition to the difficulty
+    /// threshold, so an inactive miner reliably ages out.
+    max_window_shares: usize,
 }
 
 impl PplnsWindow {
-    /// Create an empty PplnsWindow with preallocated capacity.
+    /// Create an empty PplnsWindow with preallocated capacity and the default
+    /// window length.
     pub fn new(network: bitcoin::Network) -> Self {
         Self {
             confirmed_entries: VecDeque::with_capacity(INITIAL_ENTRIES_CAPACITY),
@@ -119,7 +132,15 @@ impl PplnsWindow {
             total_accumulated_difficulty: 0,
             address_keys: AddressKeys::default(),
             network,
+            max_window_shares: DEFAULT_PPLNS_WINDOW_SHARES,
         }
+    }
+
+    /// Set the payout window length, in share-blocks. A value of 0 is clamped
+    /// to 1 so the window always spans at least the most recent share-block.
+    pub fn with_max_window_shares(mut self, max_window_shares: usize) -> Self {
+        self.max_window_shares = max_window_shares.max(1);
+        self
     }
 }
 
@@ -158,12 +179,15 @@ impl PplnsWindow {
         let scaled_threshold = total_difficulty.saturating_mul(DIFFICULTY_SCALE);
         let mut difficulty_by_key = vec![0u128; self.address_keys.len()];
         let mut accumulated_difficulty: u128 = 0;
+        let mut accumulated_count: usize = 0;
 
         let threshold_met = Self::accumulate_candidate_difficulty(
             &candidate_entries,
             &mut difficulty_by_key,
             &mut accumulated_difficulty,
+            &mut accumulated_count,
             scaled_threshold,
+            self.max_window_shares,
         );
 
         if threshold_met {
@@ -174,6 +198,7 @@ impl PplnsWindow {
         self.accumulate_confirmed_difficulty(
             &mut difficulty_by_key,
             &mut accumulated_difficulty,
+            &mut accumulated_count,
             scaled_threshold,
             confirmed_start_index,
         );
@@ -287,10 +312,12 @@ impl PplnsWindow {
         let scaled_threshold = total_difficulty.saturating_mul(DIFFICULTY_SCALE);
         let mut difficulty_by_key = vec![0u128; self.address_keys.len()];
         let mut accumulated_difficulty: u128 = 0;
+        let mut accumulated_count: usize = 0;
 
         let threshold_index = self.accumulate_confirmed_difficulty(
             &mut difficulty_by_key,
             &mut accumulated_difficulty,
+            &mut accumulated_count,
             scaled_threshold,
             start_index,
         );
@@ -313,7 +340,9 @@ impl PplnsWindow {
         candidate_entries: &[ConfirmedEntry],
         difficulty_by_key: &mut [u128],
         accumulated_difficulty: &mut u128,
+        accumulated_count: &mut usize,
         scaled_threshold: u128,
+        max_window_shares: usize,
     ) -> bool {
         for entry in candidate_entries {
             let mut nephew_bonus: u128 = 0;
@@ -334,8 +363,11 @@ impl PplnsWindow {
                 );
             *accumulated_difficulty =
                 accumulated_difficulty.saturating_add(entry.total_weighted_difficulty);
+            *accumulated_count += 1;
 
-            if *accumulated_difficulty >= scaled_threshold {
+            if *accumulated_difficulty >= scaled_threshold
+                || *accumulated_count >= max_window_shares
+            {
                 return true;
             }
         }
@@ -350,6 +382,7 @@ impl PplnsWindow {
         &self,
         difficulty_by_key: &mut [u128],
         accumulated_difficulty: &mut u128,
+        accumulated_count: &mut usize,
         scaled_threshold: u128,
         start_index: usize,
     ) -> usize {
@@ -373,8 +406,11 @@ impl PplnsWindow {
                 );
             *accumulated_difficulty =
                 accumulated_difficulty.saturating_add(entry.total_weighted_difficulty);
+            *accumulated_count += 1;
 
-            if *accumulated_difficulty >= scaled_threshold {
+            if *accumulated_difficulty >= scaled_threshold
+                || *accumulated_count >= self.max_window_shares
+            {
                 return start_index + offset + 1;
             }
         }
@@ -1290,6 +1326,51 @@ mod tests {
             "expected total_accumulated_difficulty {expected_total}, got {}",
             window.total_accumulated_difficulty
         );
+    }
+
+    /// Regression: an inactive miner's shares must age out of the payout
+    /// window by COUNT once `max_window_shares` newer share-blocks exist, even
+    /// when the difficulty threshold is never reached (u128::MAX here). Guards
+    /// the "threshold never reached -> count all history" path that otherwise
+    /// keeps paying a long-inactive miner indefinitely.
+    #[test]
+    fn test_inactive_miner_ages_out_by_window_count() {
+        let genesis = BlockHash::all_zeros();
+        // Oldest block from the now-inactive miner, then three newer blocks
+        // from the active miner.
+        let inactive = build_test_header(&genesis.to_string(), PUBKEY_G, 2);
+        let active1 = build_test_header(&inactive.block_hash().to_string(), PUBKEY_2G, 2);
+        let active2 = build_test_header(&active1.block_hash().to_string(), PUBKEY_2G, 2);
+        let active3 = build_test_header(&active2.block_hash().to_string(), PUBKEY_2G, 2);
+
+        let load = |max_window_shares: usize| {
+            let mut window =
+                PplnsWindow::new(TEST_NETWORK).with_max_window_shares(max_window_shares);
+            // Push newest-to-oldest.
+            for (header, height) in [(&active3, 3u32), (&active2, 2), (&active1, 1), (&inactive, 0)]
+            {
+                let entry = entry_from_header(&mut window, header, height);
+                window.add_to_running_total(&entry);
+                window.confirmed_entries.push_back(entry);
+            }
+            // u128::MAX threshold is never reached, so only the count bound
+            // stops the walk.
+            window.get_distribution(u128::MAX)
+        };
+
+        // Window of 2 share-blocks: only the two newest (both active) count, so
+        // the inactive miner has aged out.
+        let bounded = load(2);
+        assert!(bounded.contains_key(&active1.miner_bitcoin_address));
+        assert!(
+            !bounded.contains_key(&inactive.miner_bitcoin_address),
+            "inactive miner should have aged out of a 2-share window"
+        );
+
+        // Window large enough to span all four: the inactive miner is still
+        // paid, proving the exclusion above is the count bound, not the data.
+        let unbounded = load(10);
+        assert!(unbounded.contains_key(&inactive.miner_bitcoin_address));
     }
 
     #[test]

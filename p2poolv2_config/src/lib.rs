@@ -108,6 +108,13 @@ pub struct StratumConfig<State = Raw> {
     /// Number of submitted blocks after which the signet block difficulty is
     /// retargeted toward `signet_block_interval_secs`.
     pub signet_block_retarget_blocks: Option<u64>,
+    /// PPLNS payout window length, in share-blocks. The reward of each found
+    /// block is distributed over at most this many most-recent share-blocks, so
+    /// an inactive miner's shares age out after this many newer share-blocks.
+    /// Bounds the window by count regardless of difficulty drift. Unset uses
+    /// the library default. Smaller = less payout variance lag but shorter
+    /// memory; larger = smoother but inactive miners linger longer.
+    pub pplns_window_shares: Option<u64>,
 
     // Parsed addresses - only available when State = Parsed
     #[serde(skip)]
@@ -179,6 +186,7 @@ impl StratumConfig<Raw> {
             max_connections: self.max_connections,
             signet_block_interval_secs: self.signet_block_interval_secs,
             signet_block_retarget_blocks: self.signet_block_retarget_blocks,
+            pplns_window_shares: self.pplns_window_shares,
             bootstrap_address_parsed: Some(bootstrap_address_parsed),
             donation_address_parsed,
             fee_address_parsed,
@@ -232,6 +240,7 @@ impl StratumConfig<Raw> {
             max_connections: None,
             signet_block_interval_secs: None,
             signet_block_retarget_blocks: None,
+            pplns_window_shares: None,
             bootstrap_address_parsed: None,
             donation_address_parsed: None,
             fee_address_parsed: None,
