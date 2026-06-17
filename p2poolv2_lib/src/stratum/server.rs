@@ -34,8 +34,9 @@ use crate::stratum::work::prepared_notify::{PreparedNotifyParams, build_notify_f
 use crate::stratum::work::tracker::JobTracker;
 use crate::utils::time_provider::{SystemTimeProvider, TimeProvider};
 use bitcoindrpc::{BitcoinRpcConfig, BitcoindRpcClient};
+use crate::stratum::signet_block_controller::SignetBlockController;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
@@ -56,6 +57,8 @@ pub struct StratumServer {
     pub network: bitcoin::Network,
     pub version_mask: i32,
     pub max_connections: Option<u32>,
+    /// Shared signet block-rate controller; None disables the throttle.
+    signet_block_controller: Option<Arc<Mutex<SignetBlockController>>>,
     shutdown_rx: oneshot::Receiver<()>,
     connections_handle: ClientConnectionsHandle,
     emissions_tx: EmissionSender,
@@ -75,6 +78,8 @@ pub struct StratumServerBuilder {
     network: Option<bitcoin::Network>,
     version_mask: Option<i32>,
     max_connections: Option<Option<u32>>,
+    signet_block_interval_secs: Option<u64>,
+    signet_block_retarget_blocks: Option<u64>,
     shutdown_rx: Option<oneshot::Receiver<()>>,
     connections_handle: Option<ClientConnectionsHandle>,
     emissions_tx: Option<EmissionSender>,
@@ -133,6 +138,16 @@ impl StratumServerBuilder {
         self
     }
 
+    pub fn signet_block_interval_secs(mut self, secs: Option<u64>) -> Self {
+        self.signet_block_interval_secs = secs;
+        self
+    }
+
+    pub fn signet_block_retarget_blocks(mut self, blocks: Option<u64>) -> Self {
+        self.signet_block_retarget_blocks = blocks;
+        self
+    }
+
     pub fn shutdown_rx(mut self, shutdown_rx: oneshot::Receiver<()>) -> Self {
         self.shutdown_rx = Some(shutdown_rx);
         self
@@ -181,6 +196,16 @@ impl StratumServerBuilder {
                 .ok_or("connections_handle is required")?,
             emissions_tx: self.emissions_tx.ok_or("shares_tx is required")?,
             max_connections: self.max_connections.unwrap_or(None),
+            // Enable the block-rate throttle only when both knobs are set.
+            signet_block_controller: match (
+                self.signet_block_interval_secs,
+                self.signet_block_retarget_blocks,
+            ) {
+                (Some(interval), Some(blocks)) => Some(Arc::new(Mutex::new(
+                    SignetBlockController::new(interval, blocks),
+                ))),
+                _ => None,
+            },
             chain_store_handle: self
                 .chain_store_handle
                 .ok_or("chain store handle is required")?,
@@ -257,6 +282,7 @@ impl StratumServer {
                                         network: self.network,
                                         metrics: metrics.clone(),
                                         chain_store_handle: self.chain_store_handle.clone(),
+                                        signet_block_controller: self.signet_block_controller.clone(),
                                     };
                                     accept_connection(
                                         stream,
@@ -369,6 +395,8 @@ pub(crate) struct StratumContext {
     pub network: bitcoin::network::Network,
     pub metrics: metrics::MetricsHandle,
     pub chain_store_handle: ChainStoreHandle,
+    /// Shared signet block-rate controller; None disables the throttle.
+    pub signet_block_controller: Option<Arc<Mutex<SignetBlockController>>>,
 }
 
 /// Handles a single connection to the Stratum server.  This function
@@ -713,6 +741,7 @@ mod stratum_server_tests {
             emissions_tx,
             network: bitcoin::network::Network::Regtest,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Run the handler
@@ -835,6 +864,7 @@ mod stratum_server_tests {
             emissions_tx,
             network: bitcoin::network::Network::Regtest,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Run the handler
@@ -918,6 +948,7 @@ mod stratum_server_tests {
             metrics: metrics_handle,
             network: bitcoin::network::Network::Regtest,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Run the handler
@@ -999,6 +1030,7 @@ mod stratum_server_tests {
             network: bitcoin::network::Network::Regtest,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Run the handler
@@ -1100,6 +1132,7 @@ mod stratum_server_tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Spawn the handler in a separate task
@@ -1220,6 +1253,7 @@ mod stratum_server_tests {
             network: bitcoin::network::Network::Regtest,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Spawn the handler in a separate task
@@ -1330,6 +1364,7 @@ mod stratum_server_tests {
                 emissions_tx,
                 network: bitcoin::network::Network::Regtest,
                 chain_store_handle,
+                signet_block_controller: None,
             };
 
             // wait for subscribe/authorize messages
@@ -1412,6 +1447,7 @@ mod stratum_server_tests {
                 emissions_tx,
                 network: bitcoin::network::Network::Signet,
                 chain_store_handle,
+                signet_block_controller: None,
             };
 
             let subscribe_message =
@@ -1552,6 +1588,7 @@ mod stratum_server_tests {
             emissions_tx,
             network: bitcoin::network::Network::Testnet,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Pre-load a template before starting handle_connection
@@ -1681,6 +1718,7 @@ mod stratum_server_tests {
             emissions_tx,
             network: bitcoin::network::Network::Testnet,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Start with no template - will send one after authorization
@@ -1820,6 +1858,7 @@ mod stratum_server_tests {
             emissions_tx,
             network: bitcoin::network::Network::Regtest,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let (template_tx, template_rx) = watch::channel(None);

@@ -100,6 +100,14 @@ pub struct StratumConfig<State = Raw> {
     pub pool_signature: Option<String>,
     /// Maximum concurrent stratum connections. Default: 90% of OS fd limit.
     pub max_connections: Option<u32>,
+    /// Desired seconds between blocks submitted to the signet. When set
+    /// together with `signet_block_retarget_blocks`, the pool throttles block
+    /// submission to this rate with its own retargeting difficulty. Unset
+    /// disables the throttle (every share meeting the network target is a block).
+    pub signet_block_interval_secs: Option<u64>,
+    /// Number of submitted blocks after which the signet block difficulty is
+    /// retargeted toward `signet_block_interval_secs`.
+    pub signet_block_retarget_blocks: Option<u64>,
 
     // Parsed addresses - only available when State = Parsed
     #[serde(skip)]
@@ -169,6 +177,8 @@ impl StratumConfig<Raw> {
             ignore_difficulty: self.ignore_difficulty,
             pool_signature: self.pool_signature,
             max_connections: self.max_connections,
+            signet_block_interval_secs: self.signet_block_interval_secs,
+            signet_block_retarget_blocks: self.signet_block_retarget_blocks,
             bootstrap_address_parsed: Some(bootstrap_address_parsed),
             donation_address_parsed,
             fee_address_parsed,
@@ -220,6 +230,8 @@ impl StratumConfig<Raw> {
             ignore_difficulty: None,
             pool_signature: None,
             max_connections: None,
+            signet_block_interval_secs: None,
+            signet_block_retarget_blocks: None,
             bootstrap_address_parsed: None,
             donation_address_parsed: None,
             fee_address_parsed: None,

@@ -198,6 +198,7 @@ mod tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Execute
@@ -296,6 +297,7 @@ mod tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Execute
@@ -433,6 +435,7 @@ mod tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Execute
@@ -529,6 +532,7 @@ mod tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let messages = handle_authorize(request, &mut session, ctx).await.unwrap();
@@ -586,6 +590,7 @@ mod tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let messages = handle_authorize(request, &mut session, ctx).await.unwrap();
@@ -645,6 +650,7 @@ mod tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Execute
@@ -708,6 +714,7 @@ mod tests {
             network: bitcoin::network::Network::Testnet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let result = handle_authorize(request, &mut session, ctx).await;

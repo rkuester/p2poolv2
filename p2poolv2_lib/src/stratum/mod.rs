@@ -24,6 +24,7 @@ pub(crate) mod parse_password;
 pub mod server;
 pub mod session;
 pub mod session_timeout;
+pub mod signet_block_controller;
 pub mod util;
 mod validate_username;
 pub mod work;

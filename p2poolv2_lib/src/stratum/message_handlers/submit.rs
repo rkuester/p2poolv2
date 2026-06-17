@@ -118,13 +118,29 @@ pub(crate) async fn handle_submit<'a, D: DifficultyAdjusterTrait>(
     }
 
     if validation_result.meets_bitcoin_difficulty {
-        // Submit block asap - decode transactions only for this rare case
-        let block = build_full_block(
-            validation_result.header,
-            validation_result.coinbase.clone(),
-            &job.blocktemplate,
-        );
-        submit_block(&block, &stratum_context.bitcoindrpc_client).await;
+        // A winning share is submitted to the signet unless a block-rate
+        // controller is configured and decides this one should be held back to
+        // hold the target rate.
+        let submit = match &stratum_context.signet_block_controller {
+            Some(controller) => {
+                let truediff = get_true_difficulty(&validation_result.header.block_hash());
+                let network_difficulty = network_target_difficulty(validation_result.header.bits);
+                controller
+                    .lock()
+                    .expect("signet block controller mutex poisoned")
+                    .should_submit(truediff, network_difficulty, SystemTime::now())
+            }
+            None => true,
+        };
+        if submit {
+            // Submit block asap - decode transactions only for this rare case
+            let block = build_full_block(
+                validation_result.header,
+                validation_result.coinbase.clone(),
+                &job.blocktemplate,
+            );
+            submit_block(&block, &stratum_context.bitcoindrpc_client).await;
+        }
     }
 
     // In p2poolv2 mode, reject shares that do not meet the pool difficulty target.
@@ -260,15 +276,28 @@ fn build_full_block(
     }
 }
 
-/// Use bitcoin mainnet max attainable target to convert the hash into difficulty
-/// This global difficulty to used to track difficult adjustment by the pool, independent of the chain that is being mined.
-fn get_true_difficulty(hash: &bitcoin::BlockHash) -> f64 {
-    let mut bytes = hash.to_byte_array();
+/// Difficulty of a 256-bit value (hash or target) relative to the bitcoin
+/// mainnet diff-1 target, from its top 128 bits. The bytes are little-endian,
+/// matching `BlockHash::to_byte_array` and `Target::to_le_bytes`.
+///
+/// Computed in f64 so sub-1 difficulties survive instead of truncating to 0.
+/// `.max(1)` guards the astronomically unlikely all-zero high bits.
+fn high128_difficulty(le_bytes: [u8; 32]) -> f64 {
+    let mut bytes = le_bytes;
     bytes.reverse();
-    let diff = u128::from_str_radix(&hex::encode(&bytes[..16]), 16).unwrap();
-    // Compute in f64 so sub-1 difficulties survive instead of truncating to 0.
-    // `diff.max(1)` guards the astronomically unlikely all-zero high bits.
-    (0xFFFF_u128 << (208 - 128)) as f64 / diff.max(1) as f64
+    let v = u128::from_str_radix(&hex::encode(&bytes[..16]), 16).unwrap();
+    (0xFFFF_u128 << (208 - 128)) as f64 / v.max(1) as f64
+}
+
+/// True difficulty of a share hash, used to track pool difficulty adjustment
+/// independent of the chain being mined.
+fn get_true_difficulty(hash: &bitcoin::BlockHash) -> f64 {
+    high128_difficulty(hash.to_byte_array())
+}
+
+/// Difficulty of the network target, in the same units as `get_true_difficulty`.
+fn network_target_difficulty(bits: bitcoin::CompactTarget) -> f64 {
+    high128_difficulty(bitcoin::Target::from_compact(bits).to_le_bytes())
 }
 
 #[cfg(test)]
@@ -363,6 +392,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let message = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -457,6 +487,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let response = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -551,6 +582,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let response = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -643,6 +675,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let message = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -711,6 +744,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let message = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -787,6 +821,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let message = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -879,6 +914,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle: chain_store_handle.clone(),
+            signet_block_controller: None,
         };
 
         let message = handle_submit(submit.clone(), &mut session, ctx)
@@ -915,6 +951,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let message2 = handle_submit(submit, &mut session, ctx2).await.unwrap();
@@ -997,6 +1034,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle.clone(),
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let message = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -1065,6 +1103,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Regtest,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let messages = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -1145,6 +1184,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Signet,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         // Verify the inserted job is properly registered
@@ -1242,6 +1282,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Regtest,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let messages = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -1323,6 +1364,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Regtest,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let messages = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -1405,6 +1447,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Regtest,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let messages = handle_submit(submit, &mut session, ctx).await.unwrap();
@@ -1465,6 +1508,7 @@ mod handle_submit_tests {
             network: bitcoin::network::Network::Regtest,
             metrics: metrics_handle,
             chain_store_handle,
+            signet_block_controller: None,
         };
 
         let messages = handle_submit(submit, &mut session, ctx).await.unwrap();
