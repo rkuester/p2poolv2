@@ -1,4 +1,5 @@
 target/
+.git/
 docs/
 docker/
 store.db/
