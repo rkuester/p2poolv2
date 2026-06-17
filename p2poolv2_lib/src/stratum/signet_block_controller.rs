@@ -21,7 +21,10 @@
 //! becomes a block as fast as miners find them. This controller throttles that
 //! to a configured rate by keeping its own block difficulty: a winning share is
 //! only submitted to bitcoind when its true difficulty also clears that bar.
-//! After every N submitted blocks the bar is retargeted toward the desired rate.
+//! After every N submitted blocks the bar is recomputed from the observed share
+//! work rate (sum of share difficulties over time), so it seeds the right
+//! difficulty in one window even when a far stronger miner joins, rather than
+//! climbing toward it a few multiples at a time.
 //!
 //! The bar can only ever be harder than the network target -- a hash meeting the
 //! network target trivially clears any lower bar -- so the controller can slow
@@ -42,6 +45,11 @@ pub struct SignetBlockController {
     block_difficulty: f64,
     /// Blocks submitted since the last retarget.
     blocks_since_retarget: u64,
+    /// Sum of share target difficulties observed this window (the difficulty-
+    /// work done by miners). Divided by the window time it gives the work rate,
+    /// from which the bar is computed directly---this is what lets the
+    /// controller seed the right difficulty in one window instead of climbing.
+    observed_work: f64,
     /// Start of the current retarget window.
     window_start: Option<SystemTime>,
 }
@@ -55,6 +63,7 @@ impl SignetBlockController {
             retarget_blocks: retarget_blocks.max(1),
             block_difficulty: 0.0,
             blocks_since_retarget: 0,
+            observed_work: 0.0,
             window_start: None,
         }
     }
@@ -63,12 +72,24 @@ impl SignetBlockController {
     /// with true difficulty `truediff` -- should be submitted to the signet as a
     /// block. `network_difficulty` is the difficulty of the current network
     /// target and acts as the floor. Records the block and retargets as needed.
+    /// `share_difficulty` is the difficulty the share was found at (the miner's
+    /// target), used to accumulate the work rate that seeds the bar.
     pub fn should_submit(
         &mut self,
         truediff: f64,
+        share_difficulty: f64,
         network_difficulty: f64,
         now: SystemTime,
     ) -> bool {
+        // Accumulate observed work on EVERY network-meeting share (before the
+        // bar check), not just submitted blocks. Shares arrive at the full
+        // hashrate, so this measures the true work rate even while the bar is
+        // too low and block submission is capped by the block-template cycle.
+        if self.window_start.is_none() {
+            self.window_start = Some(now);
+        }
+        self.observed_work += share_difficulty;
+
         // The bar never drops below the network target: a winning share already
         // clears the network target, so a lower bar would have no effect.
         let bar = self.block_difficulty.max(network_difficulty);
@@ -76,43 +97,44 @@ impl SignetBlockController {
             return false;
         }
 
-        if self.window_start.is_none() {
-            self.window_start = Some(now);
-        }
         self.blocks_since_retarget += 1;
         if self.blocks_since_retarget >= self.retarget_blocks {
-            self.retarget(bar, network_difficulty, now);
+            self.retarget(network_difficulty, now);
         }
         true
     }
 
-    /// Recompute the block difficulty from the rate observed over the window.
+    /// Recompute the block difficulty directly from the observed work rate.
     ///
-    /// `new = old * expected_time / actual_time`: blocks coming faster than
-    /// desired raise the difficulty, slower lowers it. The change is
-    /// deliberately uncapped. The result is floored at the network difficulty,
-    /// below which the bar has no effect.
-    fn retarget(&mut self, window_difficulty: f64, network_difficulty: f64, now: SystemTime) {
+    /// A share with difficulty `bar` arrives once per `bar / work_rate` seconds,
+    /// so to target one block every `target_interval_secs` set
+    /// `bar = work_rate * target_interval_secs`. Because `work_rate` is measured
+    /// from shares (the full hashrate), not from submitted blocks (capped by the
+    /// template cycle), this lands the right difficulty in a single window even
+    /// when the miner is orders of magnitude stronger than the current bar.
+    /// Floored at the network difficulty, below which the bar has no effect.
+    fn retarget(&mut self, network_difficulty: f64, now: SystemTime) {
         let elapsed = now
             .duration_since(self.window_start.unwrap_or(now))
             .unwrap_or_default()
             .as_secs_f64()
             .max(1.0); // guard against a zero-length window
-        let expected = self.retarget_blocks as f64 * self.target_interval_secs;
-
-        let new_difficulty = (window_difficulty * expected / elapsed).max(network_difficulty);
+        let work_rate = self.observed_work / elapsed;
+        let new_difficulty = (work_rate * self.target_interval_secs).max(network_difficulty);
 
         info!(
             blocks = self.retarget_blocks,
             elapsed_secs = elapsed,
-            target_secs = expected,
-            old_difficulty = window_difficulty,
+            observed_work = self.observed_work,
+            work_rate,
+            old_difficulty = self.block_difficulty,
             new_difficulty,
             "Retargeting signet block difficulty"
         );
 
         self.block_difficulty = new_difficulty;
         self.blocks_since_retarget = 0;
+        self.observed_work = 0.0;
         self.window_start = Some(now);
     }
 }
@@ -130,38 +152,40 @@ mod tests {
         let t = SystemTime::now();
         // Any winning share (truediff >= network) is submitted while the bar is
         // still at its 0 initial value.
-        assert!(c.should_submit(NET, NET, t));
-        assert!(c.should_submit(NET * 100.0, NET, t));
+        assert!(c.should_submit(NET, 1.0, NET, t));
+        assert!(c.should_submit(NET * 100.0, 1.0, NET, t));
     }
 
     #[test]
-    fn too_fast_raises_difficulty() {
-        // Target one block / 30s, retarget every 10 blocks -> expect 300s.
+    fn seeds_bar_from_work_rate_in_one_window() {
+        // Target one block / 30s, retarget every 10 blocks. A strong miner
+        // (share difficulty 1000) submits 10 blocks in 30s while the bar is 0.
         let mut c = SignetBlockController::new(30, 10);
         let start = SystemTime::now();
-        // 10 blocks in 30s (10x too fast) -> difficulty ~10x the network floor.
         for i in 0..10 {
             let now = start + Duration::from_secs(3 * i);
-            assert!(c.should_submit(NET * 1000.0, NET, now));
+            // Huge truediff so each clears the (initially 0) bar and is submitted.
+            assert!(c.should_submit(1e9, 1000.0, NET, now));
         }
-        // The next window's bar is now well above the network difficulty.
+        // One retarget seeds the bar from the work rate, not a 10x step:
+        // observed_work = 10*1000 over ~27s -> bar ~ (10000/27)*30 ~ 11000.
+        // A share at difficulty 1000 no longer clears it; a far harder one does.
         let now = start + Duration::from_secs(30);
-        assert!(!c.should_submit(NET, NET, now)); // a bare network-target share no longer qualifies
-        assert!(c.should_submit(NET * 1000.0, NET, now)); // a much harder one still does
+        assert!(!c.should_submit(1000.0, 1000.0, NET, now));
+        assert!(c.should_submit(1e9, 1000.0, NET, now));
     }
 
     #[test]
-    fn too_slow_clamps_to_network_floor() {
+    fn low_work_rate_clamps_to_network_floor() {
         let mut c = SignetBlockController::new(30, 10);
         let start = SystemTime::now();
-        // 10 blocks but spread over 1 hour (way too slow) -> bar wants to drop
-        // below network, so it clamps to network and a network-target share
-        // qualifies again.
+        // Ten tiny-difficulty shares spread over an hour -> work rate near zero
+        // -> bar wants to drop below network and clamps to it.
         for i in 0..10 {
             let now = start + Duration::from_secs(360 * i);
-            assert!(c.should_submit(NET * 1000.0, NET, now));
+            assert!(c.should_submit(1e9, 0.00001, NET, now));
         }
         let now = start + Duration::from_secs(3600);
-        assert!(c.should_submit(NET, NET, now));
+        assert!(c.should_submit(NET, 0.00001, NET, now));
     }
 }

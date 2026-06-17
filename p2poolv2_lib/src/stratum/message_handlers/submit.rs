@@ -128,7 +128,7 @@ pub(crate) async fn handle_submit<'a, D: DifficultyAdjusterTrait>(
                 controller
                     .lock()
                     .expect("signet block controller mutex poisoned")
-                    .should_submit(truediff, network_difficulty, SystemTime::now())
+                    .should_submit(truediff, current_difficulty, network_difficulty, SystemTime::now())
             }
             None => true,
         };
