@@ -42,22 +42,53 @@ pub(crate) struct NotifyContext {
     pub payout: Box<dyn PayoutDistribution + Send>,
 }
 
-/// Build the output distribution for the coinbase transaction using
-/// payout accounting in NotifyContext.
+/// Minimum PPLNS window length, in share-blocks, used to floor the payout
+/// window. See `pplns_window_difficulty`.
+const MIN_PPLNS_WINDOW_SHARES: f64 = 2160.0;
+
+/// PPLNS window size, as a total difficulty, that a found block's reward is
+/// distributed over.
 ///
-/// difficulty_multiplier is used to get the total difficulty we need
-/// to match to collect all the shares to use to compute output distribution.
+/// Normally this is the bitcoin network difficulty times difficulty_multiplier,
+/// which self-scales to "about one block's worth of shares" on a normal chain.
+/// On a low-difficulty chain---e.g. an OP_TRUE signet pinned at the powLimit,
+/// where network difficulty is ~1, far below a single share's difficulty---that
+/// window collapses to a single share-block (or none, sending the whole reward
+/// to the bootstrap address). Floor it to MIN_PPLNS_WINDOW_SHARES share-blocks,
+/// sized in the share chain's own (pool) difficulty units, so the window keeps
+/// spanning many shares and PPLNS stays proportional. The floor only binds when
+/// the network difficulty is below the pool difficulty, so normal chains are
+/// unaffected.
+fn pplns_window_difficulty(
+    network_target: bitcoin::Target,
+    pool_target: bitcoin::CompactTarget,
+    network: bitcoin::Network,
+    difficulty_multiplier: f64,
+) -> f64 {
+    let network_difficulty = network_target.difficulty(network) as f64 * difficulty_multiplier;
+    let pool_difficulty = bitcoin::Target::from_compact(pool_target).difficulty(network) as f64;
+    network_difficulty.max(pool_difficulty * MIN_PPLNS_WINDOW_SHARES)
+}
+
+/// Build the output distribution for the coinbase transaction using
+/// payout accounting in NotifyContext. `pool_target` is the current pool
+/// target, used to size the PPLNS window (see `pplns_window_difficulty`).
 fn build_output_distribution(
     template: &BlockTemplate,
+    pool_target: bitcoin::CompactTarget,
     context: &mut NotifyContext,
 ) -> Vec<OutputPair> {
     let total_amount = bitcoin::Amount::from_sat(template.coinbasevalue);
 
     let compact_target = bitcoin::pow::CompactTarget::from_unprefixed_hex(&template.bits).unwrap();
-    let required_target = bitcoin::Target::from_compact(compact_target);
+    let network_target = bitcoin::Target::from_compact(compact_target);
 
-    let total_difficulty =
-        required_target.difficulty(context.config.network) as f64 * context.config.difficulty_multiplier;
+    let total_difficulty = pplns_window_difficulty(
+        network_target,
+        pool_target,
+        context.config.network,
+        context.config.difficulty_multiplier,
+    );
 
     match context.payout.get_output_distribution(
         &context.chain_store_handle,
@@ -82,8 +113,6 @@ fn build_prepared_notify(
     clean_jobs: bool,
     context: &mut NotifyContext,
 ) -> Result<PreparedNotifyParams, WorkError> {
-    let output_distribution = build_output_distribution(template, context);
-
     let (tip, uncles) = context
         .chain_store_handle
         .get_chain_tip_and_uncles()
@@ -99,6 +128,10 @@ fn build_prepared_notify(
     let target = context
         .pool_difficulty
         .calculate_target_clamped(parent_time, tip_height);
+
+    // Build the payout distribution after the pool target is known so the PPLNS
+    // window can be floored in pool-difficulty units (see build_output_distribution).
+    let output_distribution = build_output_distribution(template, target, context);
     let time = SystemTimeProvider.seconds_since_epoch() as u32;
 
     PreparedNotifyParamsBuilder::new(
@@ -244,6 +277,57 @@ mod tests {
             .expect_get_output_distribution()
             .return_once(move |_, _, _, _| Ok(distribution));
         mock_payout
+    }
+
+    /// Regression: on an OP_TRUE signet the network target is pinned at the
+    /// powLimit (difficulty ~1), far below a single share's pool difficulty.
+    /// The PPLNS window must not collapse to that tiny network difficulty---it
+    /// must floor to the pool-difficulty window so the reward spreads across
+    /// many share-blocks instead of going winner-take-all / to the bootstrap
+    /// address.
+    #[test]
+    fn test_pplns_window_floors_to_pool_difficulty_when_network_is_low() {
+        let network = bitcoin::Network::Signet;
+        // Signet powLimit: the pinned network target on an OP_TRUE signet.
+        let network_target =
+            bitcoin::Target::from_compact(bitcoin::CompactTarget::from_consensus(0x1e0377ae));
+        // A harder pool target (smaller target => higher difficulty).
+        let pool_target = bitcoin::CompactTarget::from_consensus(0x1b384bd7);
+
+        let network_difficulty = network_target.difficulty(network) as f64;
+        let pool_difficulty = bitcoin::Target::from_compact(pool_target).difficulty(network) as f64;
+
+        // Precondition: this is the pathological regime (pool harder than network).
+        assert!(pool_difficulty > network_difficulty);
+
+        let window = pplns_window_difficulty(network_target, pool_target, network, 1.0);
+
+        // The window is the pool-difficulty floor, not the collapsed network
+        // difficulty that produced the all-to-one-miner payout bug.
+        assert_eq!(window, pool_difficulty * MIN_PPLNS_WINDOW_SHARES);
+        assert!(window > network_difficulty);
+    }
+
+    /// On a normal chain the network difficulty dwarfs the pool difficulty, so
+    /// the floor must not bind---the window stays the network-difficulty value
+    /// and PPLNS behavior is unchanged.
+    #[test]
+    fn test_pplns_window_uses_network_difficulty_on_a_normal_chain() {
+        let network = bitcoin::Network::Signet;
+        // Network target harder than the pool target (the usual relationship).
+        let network_target =
+            bitcoin::Target::from_compact(bitcoin::CompactTarget::from_consensus(0x1b384bd7));
+        let pool_target = bitcoin::CompactTarget::from_consensus(0x1e0377ae);
+
+        let network_difficulty = network_target.difficulty(network) as f64;
+        let pool_difficulty = bitcoin::Target::from_compact(pool_target).difficulty(network) as f64;
+
+        // Precondition: normal regime (network harder than pool floor).
+        assert!(network_difficulty > pool_difficulty * MIN_PPLNS_WINDOW_SHARES);
+
+        let window = pplns_window_difficulty(network_target, pool_target, network, 1.0);
+
+        assert_eq!(window, network_difficulty);
     }
 
     #[tokio::test]

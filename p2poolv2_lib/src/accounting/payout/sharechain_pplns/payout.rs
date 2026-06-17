@@ -93,9 +93,11 @@ impl PayoutDistribution for Payout {
         window.update(chain_store_handle)?;
 
         // The share-chain window keeps its integer fixed-point accounting; convert
-        // the f64 threshold and per-address weights at this boundary only.
+        // the f64 threshold and per-address weights at this boundary only. Round
+        // the threshold up so a positive sub-1 window does not floor to 0, which
+        // would return an empty distribution and divert the reward to bootstrap.
         let address_difficulty_map: HashMap<Address, f64> = window
-            .get_distribution(total_difficulty as u128)
+            .get_distribution(total_difficulty.ceil() as u128)
             .into_iter()
             .map(|(address, difficulty)| (address, difficulty as f64))
             .collect();
